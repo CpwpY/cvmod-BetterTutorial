@@ -1,5 +1,5 @@
 extends Node
-## BetterTutorial 0.1.0 shared tutorial runtime.
+## BetterTutorial 0.1.1 shared tutorial runtime.
 ## All five appended levels are offline Stage scripts; fixed trial roster, never writes PlayerSaving.
 
 const TITLES := {
@@ -60,7 +60,7 @@ func run() -> void:
 	_build_hud()
 	_set_title()
 	_set_prompt("教练正在布置训练场……")
-	_set_meta("本地离线教学关（BetterTutorial 0.1.0）")
+	_set_meta("本地离线教学关（BetterTutorial 0.1.1）")
 	await _sleep(0.25)
 	await _prepare_session()
 	if not is_instance_valid(self) or _done:
@@ -1198,22 +1198,131 @@ func _ball_is_dead() -> bool:
 # 26 进阶·硬仗：完美拦网（真实窗口/碰撞/惩罚）+ 后场保护 K
 # ---------------------------------------------------------------------------
 
+var _pb_mode := "native"   # native / skill_only / jump_only / both / blocked
+var _pb_jump_label := "空格"
+var _pb_skill_label := "R"
+
+
+func _action_key_label(action: String) -> String:
+	for ev in InputMap.action_get_events(action):
+		if ev is InputEventKey:
+			var code: int = int(ev.physical_keycode)
+			if code == 0:
+				code = int(ev.keycode)
+			if code == 0:
+				continue
+			var s := OS.get_keycode_string(code)
+			if s == "Space":
+				return "空格"
+			if s == "Shift":
+				return "Shift"
+			if not s.is_empty():
+				return s.to_upper() if s.length() == 1 else s
+	return ""
+
+
+func _refresh_perfect_block_hints() -> void:
+	# Runtime detection of BetterPerfectBlock's applied settings (never edits them).
+	# Native 0.72.10: Jump opens. BPB default: Skill opens, Jump suppressed.
+	# BPB with "jump also opens" fallback: both paths work.
+	_pb_mode = "native"
+	_pb_jump_label = _action_key_label("Jump1")
+	if _pb_jump_label.is_empty():
+		_pb_jump_label = "空格"
+	_pb_skill_label = _action_key_label("Skill1")
+	if _pb_skill_label.is_empty():
+		_pb_skill_label = "技能键"
+	for n in get_tree().get_nodes_in_group("perfect_block_skill_prehook"):
+		if n == null or not is_instance_valid(n):
+			continue
+		if not n.has_method("intercept_skill"):
+			continue
+		var applied = n.get("_applied")
+		var allow_skill = n.get("_skill_triggers")
+		var allow_jump = n.get("_allow_jump")
+		if applied == null or allow_skill == null or allow_jump == null:
+			continue
+		if not bool(applied):
+			continue
+		var can_skill := bool(allow_skill)
+		var can_jump := bool(allow_jump)
+		if can_skill and not can_jump:
+			_pb_mode = "skill_only"
+		elif can_jump and not can_skill:
+			_pb_mode = "jump_only"
+		elif can_skill and can_jump:
+			_pb_mode = "both"
+		else:
+			_pb_mode = "blocked"
+		break
+	print("[BetterTutorial] perfect-block hints: mode=", _pb_mode, " jump=", _pb_jump_label, " skill=", _pb_skill_label)
+
+
+func _pb_jump_phrase() -> String:
+	return "跳跃键（%s）" % _pb_jump_label
+
+
+func _pb_skill_phrase() -> String:
+	return "技能键 %s" % _pb_skill_label
+
+
+func _pb_open_phrase() -> String:
+	match _pb_mode:
+		"skill_only":
+			return _pb_skill_phrase()
+		"both":
+			return "%s 或 %s" % [_pb_jump_phrase(), _pb_skill_phrase()]
+		_:
+			return _pb_jump_phrase()
+
+
+func _pb_short_step() -> String:
+	match _pb_mode:
+		"skill_only":
+			return "起跳，空中按%s" % _pb_skill_phrase()
+		"both":
+			return "起跳，空中按%s或%s" % [_pb_jump_phrase(), _pb_skill_phrase()]
+		_:
+			return "起跳，空中再按%s" % _pb_jump_phrase()
+
+
+func _pb_initial_prompt() -> String:
+	match _pb_mode:
+		"skill_only":
+			return "张臂已自动就绪（不用按 S）。你装了完美拦网增强，默认用技能键开窗：按住空格蓄力、松手起跳；人在空中时按%s 开窗（不用改设置），让高球撞上你的拦网手。" % _pb_skill_phrase()
+		"both":
+			return "张臂已自动就绪（不用按 S）。按住空格蓄力、松手起跳；人在空中时按%s或%s都能开窗，让高球撞上你的拦网手。" % [_pb_jump_phrase(), _pb_skill_phrase()]
+		"jump_only":
+			return "张臂已自动就绪（不用按 S）。按住空格蓄力、松手起跳；人在空中时再按%s开窗，让高球撞上你的拦网手。" % _pb_jump_phrase()
+		_:
+			return "张臂姿态已自动就绪（图标亮着，不用按 S）。站到网前：按住空格蓄力、松手起跳；人在空中时再按一次%s开窗，让高球撞上你的拦网手。" % _pb_jump_phrase()
+
+
 func _run_clutch() -> void:
 	_task_total = 2
 	_task_done = 0
+	_refresh_perfect_block_hints()
 	_park_enemies()
 	_ball_stash()
 	var blocker: Player = own[1]
 	var defender: Player = own[2]
 	_bench_except(blocker)
 	_set_prompt("硬仗训练：先读秒拦网，再练后场保护。每个球之间都会回满体力、复位窗口，放心试。")
-	_set_meta("进度 0/2 ｜ 准备完美拦网")
+	if _pb_mode == "skill_only":
+		_set_meta("进度 0/2 ｜ 已检测到完美拦网增强：默认用技能键开窗")
+	else:
+		_set_meta("进度 0/2 ｜ 准备完美拦网")
 	await _sleep(1.3)
 	if not _alive():
 		return
+	if _pb_mode == "blocked":
+		# Only happens if the player explicitly disabled BOTH BPB input routes (not the default).
+		_task_meta("完美拦网｜开窗输入被 mod 设置关闭")
+		_set_prompt("检测到完美拦网增强把“技能键触发”和“跳跃键也可开窗”都关了，本关无法开窗。请到设置→操作恢复其中一项，或暂时停用该 mod，再重新进入本关。")
+		return
 	# ---- task 1: perfect block ----
-	_task_meta("站 1｜完美拦网：起跳，空中再按跳跃")
-	_set_prompt("张臂姿态已自动就绪（图标亮着，不用按 S）。站到网前：按住空格蓄力、松手起跳；人在空中时再按一次空格开窗，让高球撞上你的拦网手。")
+	_task_meta("站 1｜完美拦网：" + _pb_short_step())
+	_set_prompt(_pb_initial_prompt())
 	var done := false
 	var attempts := 0
 	while _alive() and not done:
@@ -1245,7 +1354,7 @@ func _run_clutch() -> void:
 				var still_open := blocker.is_in_perfect_block_window()
 				if not still_open:
 					empty_flash = true
-					await _flash("金环走完了，扣 0.3 体力；别急，下一球回满。等球到手臂前再按第二次空格。", WARN, 2.6)
+					await _flash("金环走完了，扣 0.3 体力；别急，下一球回满。等球到手臂前再按一次%s。" % _pb_open_phrase(), WARN, 2.8)
 			if not is_instance_valid(blocker) or not blocker.visible:
 				break
 			# If the ball was knocked away without a perfect result, the rally can no longer succeed.
@@ -1262,11 +1371,14 @@ func _run_clutch() -> void:
 			break
 		# explain likely failure
 		if events["result"].is_empty() and window_seen:
-			await _flash("这球没能完美拦下：下次等球更靠近网口/手臂时，在空中再按一次空格。", WARN, 2.4)
+			await _flash("这球没能完美拦下：下次等球更靠近网口/手臂时，在空中再按一次%s。" % _pb_open_phrase(), WARN, 2.6)
 		elif events["result"].is_empty():
-			await _flash("还没开成完美窗口：本关已自动张臂，别再按 S；起跳后人在空中时再按一次空格，环亮时被球撞到才算。", WARN, 2.8)
+			if _pb_mode == "skill_only":
+				await _flash("还没开成完美窗口：本关已自动张臂，别再按 S；起跳后人在空中时按%s开窗（跳跃键只负责起跳），环亮时被球撞到才算。" % _pb_skill_phrase(), WARN, 3.2)
+			else:
+				await _flash("还没开成完美窗口：本关已自动张臂，别再按 S；起跳后人在空中时按%s，环亮时被球撞到才算。" % _pb_open_phrase(), WARN, 3.0)
 		else:
-			await _flash("这次只碰到普通拦网。试试在空中提前一点点按第二次空格，让 0.25 秒环包住触球。", WARN, 2.6)
+			await _flash("这次只碰到普通拦网。试试在空中提前一点点按%s，让 0.25 秒环包住触球。" % _pb_open_phrase(), WARN, 2.8)
 		_ball_stash()
 		await _sleep(0.55)
 		if attempts >= 100:
