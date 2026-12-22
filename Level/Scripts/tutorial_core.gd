@@ -1,13 +1,11 @@
 extends Node
-## BetterTutorial 0.1.1 shared tutorial runtime.
+## BetterTutorial 0.2.0 shared tutorial runtime.
 ## All five appended levels are offline Stage scripts; fixed trial roster, never writes PlayerSaving.
 
 const TITLES := {
 	"Tutor01_BasicOps": {"no": "22", "name": "基础操作", "hint": "移动 / 冲刺 / 蓄力跳 / 发球"},
 	"Tutor02_BasicSkills": {"no": "23", "name": "基础技巧", "hint": "K 垫高 → K 送高 → J 平扣"},
-	"Tutor03_Control": {"no": "24", "name": "进阶·控点", "hint": "发球与扣球打向目标区"},
-	"Tutor04_Adapt": {"no": "25", "name": "进阶·应变", "hint": "二传二触 / 吊球 / 高速弹反"},
-	"Tutor05_Clutch": {"no": "26", "name": "进阶·硬仗", "hint": "完美拦网 / 后场保护"},
+	"Tutor03_Advanced": {"no": "24", "name": "进阶技巧", "hint": "三章六站：控点 / 应变 / 硬仗"},
 }
 
 const GOLD := Color(1.0, 0.78, 0.24)
@@ -60,7 +58,7 @@ func run() -> void:
 	_build_hud()
 	_set_title()
 	_set_prompt("教练正在布置训练场……")
-	_set_meta("本地离线教学关（BetterTutorial 0.1.1）")
+	_set_meta("本地离线教学关（BetterTutorial 0.2.0）")
 	await _sleep(0.25)
 	await _prepare_session()
 	if not is_instance_valid(self) or _done:
@@ -72,12 +70,8 @@ func run() -> void:
 			await _run_basic_ops()
 		"Tutor02_BasicSkills":
 			await _run_basic_skills()
-		"Tutor03_Control":
-			await _run_control()
-		"Tutor04_Adapt":
-			await _run_adapt()
-		"Tutor05_Clutch":
-			await _run_clutch()
+		"Tutor03_Advanced":
+			await _run_advanced()
 		_:
 			await _finish(true)
 
@@ -879,6 +873,7 @@ func _attack_attempt(p: Player, x: float, above: float = 230.0, max_wait_attack:
 		return res
 	await _wait_attack_ready(p)
 	_park_enemies()
+	_bench_except(p)
 	_soft_reset(p)
 	_place(p, x, -20.0, true, false)
 	_activate(p)
@@ -1016,6 +1011,7 @@ func _second_touch_attempt(p: Player) -> Dictionary:
 	if not _alive():
 		return res
 	_park_enemies()
+	_bench_except(p)
 	_soft_reset(p)
 	_place(p, -260.0, -20.0, true, false)
 	_activate(p)
@@ -1441,3 +1437,457 @@ func _run_clutch() -> void:
 	_task_done = 2
 	await _sleep(0.5)
 	await _finish(true)
+
+
+# ===========================================================================
+# 24 进阶技巧（0.2.0）：一张卡 · 3 章 × 2 站 = 6 站；全部通过才写第 3 关 1★
+# 3-1 控点：站1 发球定点 / 站2 扣球两条线
+# 3-2 应变：站3 二传与二触（传或吊） / 站4 高速弹反
+# 3-3 硬仗：站5 完美拦网（BPB 兼容） / 站6 保护与续航·关键分
+# ===========================================================================
+
+const ADV_SERVE_MIN_X := 320.0
+
+
+func _run_advanced() -> void:
+	_task_total = 6
+	_task_done = 0
+	_refresh_perfect_block_hints()
+	_park_enemies()
+	_ball_stash()
+	_set_prompt("进阶技巧·三章六站：3-1 控点（发球定点→扣球两条线）→ 3-2 应变（二传与二触→高速弹反）→ 3-3 硬仗（完美拦网→保护与关键分）。六站全过才通关，记 1★。")
+	_set_meta("进度 0/6 ｜ 3-1 控点章 → 3-2 应变章 → 3-3 硬仗章 ｜ 一张卡，六站全过才通关")
+	await _sleep(1.8)
+	if not _alive():
+		return
+	# ---------------- 3-1 控点章 ----------------
+	if not await _station_serve_target():
+		return
+	_task_done = 1
+	await _flash("站1 ✓ 发球定点通过（1/6）", GOOD, 1.25)
+	await _sleep(0.35)
+	if not _alive():
+		return
+	if not await _station_attack_lines():
+		return
+	_task_done = 2
+	await _flash("第1章「控点」通过！章印 1/3（进度 2/6）", GOOD, 2.0)
+	await _sleep(0.65)
+	if not _alive():
+		return
+	# ---------------- 3-2 应变章 ----------------
+	if not await _station_set_or_dump():
+		return
+	_task_done = 3
+	await _flash("站3 ✓ 二传与二触通过（3/6）", GOOD, 1.25)
+	await _sleep(0.35)
+	if not _alive():
+		return
+	if not await _station_parry():
+		return
+	_task_done = 4
+	await _flash("第2章「应变」通过！章印 2/3（进度 4/6）", GOOD, 2.0)
+	await _sleep(0.65)
+	if not _alive():
+		return
+	# ---------------- 3-3 硬仗章 ----------------
+	if not await _station_perfect_block():
+		return
+	_task_done = 5
+	await _flash("站5 ✓ 完美拦网通过（5/6）", GOOD, 1.25)
+	await _sleep(0.35)
+	if not _alive():
+		return
+	if not await _station_protection_clutch():
+		return
+	_task_done = 6
+	await _flash("第3章「硬仗」通过！三章六站全部通过，第3关通关，记 1★。", GOOD, 2.6)
+	await _sleep(0.9)
+	await _finish(true)
+
+
+# ---- 站1：真实发球定点（打到对方深区目标带；不改物理/只重发）----
+func _station_serve_target() -> bool:
+	_task_meta("3-1 控点章｜站1 发球定点", "目标深区 x≥%.0f" % ADV_SERVE_MIN_X)
+	_set_prompt("站1 发球定点：按 K 抛球 → 原地按住空格蓄满，松手起跳 → 起跳后按住 D 追上球，在球还在高点时按 J（或 U）把球打过网，落进对方深区（x≥%.0f）。" % ADV_SERVE_MIN_X)
+	await _sleep(0.9)
+	var p: Player = own[0]
+	var attempts := 0
+	while _alive():
+		attempts += 1
+		_clear_events()
+		_setup_real_serve(p)
+		if attempts > 1:
+			_set_meta("进度 1/6 ｜ 3-1 控点｜站1 发球定点 ｜ 第 %d 次发球：K → 原地蓄力跳 → D 追球 → 高点 J" % attempts)
+		var f := 0
+		var warned := false
+		while _alive() and fall_history.is_empty() and f < 60 * 18:
+			f += 1
+			if not warned and f > 260 and events["jump"].is_empty():
+				warned = true
+				await _flash("先按 K 抛球；按住空格蓄满，松手起跳，再按住 D 追球，高点按 J 打进深区。", WARN, 3.0)
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if fall_history.is_empty():
+			await _flash("这一球还没发出去。再来：K 抛球 → 原地蓄力跳 → 按住 D 追球 → 高点 J。", WARN, 2.6)
+			await _sleep(0.3)
+			continue
+		var fx: float = float(fall_history[0]["x"])
+		print("[BetterTutorial] SERVE_TARGET x=", int(round(fx)), " target_min=", int(ADV_SERVE_MIN_X), " attempt=", attempts)
+		if fx >= ADV_SERVE_MIN_X and fx <= 900.0:
+			await _flash("✓ 发球定点成功！球落对方深区 x=%.0f。" % fx, GOOD, 1.9)
+			return true
+		if fx > 900.0:
+			await _flash("发球出界（x=%.0f）。收一点力，往场内发。" % fx, WARN, 2.1)
+		elif fx > 0.0:
+			await _flash("过网了但 x=%.0f 还不够深（目标≥%.0f）。起跳追球，在更高点按 J 往深处压。" % [fx, ADV_SERVE_MIN_X], WARN, 2.5)
+		else:
+			await _flash("发球下网或落在本方（x=%.0f）。抛球后原地蓄力跳，再追球按 J。" % fx, WARN, 2.2)
+		await _sleep(0.35)
+	return false
+
+
+# ---- 站2：扣球两条线（J 打深 ≥450 + U 压前 <600）----
+func _station_attack_lines() -> bool:
+	var p: Player = own[2]
+	_bench_except(p)
+	_task_meta("3-1 控点章｜站2 扣球两条线", "A：J 平扣打深区 x≥450")
+	_set_prompt("站2 扣球两条线 A：按住空格蓄力起跳，球在空中高点按 J 平扣，把球打进对方深区（x≥450）。")
+	await _sleep(0.8)
+	var done := false
+	while _alive() and not done:
+		await _wait_attack_ready(p)
+		var r: Dictionary = await _attack_attempt(p, -250.0, 230.0)
+		if not _alive():
+			return false
+		if r["kind"] == "dig":
+			await _flash("先按 J 平扣，不是 K/I/L/O 垫球。再来一球。", WARN, 1.9)
+			await _sleep(0.3)
+			continue
+		if not r["ok"]:
+			await _flash("还没打出去。球在头顶上方，按 J 平扣。", WARN, 1.9)
+			await _sleep(0.3)
+			continue
+		var land_x: float = float(r["x"])
+		if int(r["type"]) == 1 and land_x >= 450.0 and land_x <= 900.0:
+			done = true
+			await _flash("✓ 好深球！J 平扣落点 x=%.0f（深区）。" % land_x, GOOD, 1.9)
+		elif int(r["type"]) != 1:
+			await _flash("这次不是 J 平扣。想打深区，高点按 J；U 留给下一拍压前。", WARN, 2.1)
+		elif land_x > 900.0:
+			await _flash("出界了（x=%.0f）。等球在头顶偏前的高点按 J，收一点力。" % land_x, WARN, 2.1)
+		elif land_x > 0.0:
+			await _flash("落点 x=%.0f 还不够深（目标≥450）。等球更高、更靠前时按 J 往深处送。" % land_x, WARN, 2.3)
+		else:
+			await _flash("没过网或落在本方（x=%.0f）。等球升到网前高点再按 J。" % land_x, WARN, 2.1)
+		if not done:
+			await _wait_attack_ready(p)
+			await _sleep(0.35)
+	if not _alive():
+		return false
+	_task_meta("3-1 控点章｜站2 扣球两条线", "B：U 钉地板压前 x<600")
+	_set_prompt("站2 扣球两条线 B：同样先蓄力起跳；球到高点时按 U 钉地板，把球压向对方前中区（落点小于 600，比 J 更浅更靠前）。")
+	done = false
+	while _alive() and not done:
+		await _wait_attack_ready(p)
+		var r: Dictionary = await _attack_attempt(p, -100.0, 250.0, 720, 70.0)
+		if not _alive():
+			return false
+		if r["kind"] == "dig":
+			await _flash("这球要用攻球键：高点按 U 钉地板，不是 K/I/L/O。", WARN, 1.9)
+			await _sleep(0.3)
+			continue
+		if not r["ok"]:
+			await _flash("还没打出去。球在头顶上方，按 U 钉地板。", WARN, 1.9)
+			await _sleep(0.3)
+			continue
+		var land_x: float = float(r["x"])
+		if int(r["type"]) == 2 and land_x > 0.0 and land_x < 600.0:
+			done = true
+			await _flash("✓ 压前成功！U 钉地板落点 x=%.0f（比 J 更浅、压进前中区）。" % land_x, GOOD, 1.9)
+		elif int(r["type"]) != 2:
+			await _flash("这次不是 U。想压前，高点按 U 钉地板；J 会打得更深。", WARN, 2.1)
+		elif land_x > 900.0:
+			await _flash("出界了（x=%.0f）。等球升到高点再按 U，让它陡一点落下。" % land_x, WARN, 2.1)
+		elif land_x > 0.0:
+			await _flash("落点 x=%.0f 还是偏深（目标<600）。等球更高、更靠近网口时按 U。" % land_x, WARN, 2.3)
+		else:
+			await _flash("没过网（x=%.0f）。等球高过网顶，按 U 往下钉。" % land_x, WARN, 2.0)
+		if not done:
+			await _wait_attack_ready(p)
+			await _sleep(0.35)
+	return _alive()
+
+
+# ---- 站3：二传与二触（K 高传 + O 吊球）----
+func _station_set_or_dump() -> bool:
+	var setter: Player = own[0]
+	_bench_except(setter)
+	_task_meta("3-2 应变章｜站3 二传与二触：传还是吊", "A：队友要球 → K 高传")
+	_set_prompt("站3 二传与二触 A：队友把球垫起来了。你是二传——按 K 把球高高送到攻手区。")
+	await _sleep(0.8)
+	var done := false
+	while _alive() and not done:
+		var r: Dictionary = await _second_touch_attempt(setter)
+		if not _alive():
+			return false
+		if r["ok"] and int(r["type"]) == 0:
+			done = true
+			await _flash("✓ K 高传：球出去了，稳稳送到攻手头顶。", GOOD, 1.7)
+		elif r["kind"] == "timeout":
+			await _flash("球停在身前，按 K（高传）把它传高。", WARN, 1.8)
+			await _sleep(0.2)
+		elif int(r["type"]) == 3:
+			await _flash("这次按 O 是吊球；这一拍练二传，按 K 高传。", WARN, 1.9)
+			await _sleep(0.35)
+		else:
+			await _flash("这拍要按 K 高传。", WARN, 1.8)
+			await _sleep(0.3)
+	if not _alive():
+		return false
+	_task_meta("3-2 应变章｜站3 二传与二触：传还是吊", "B：前场空了 → O 吊球")
+	_set_prompt("站3 二传与二触 B：这次对手前场空着，别等第三拍——按 O 吊球，让球刚好过网落进对方前中场。")
+	done = false
+	while _alive() and not done:
+		var r: Dictionary = await _second_touch_attempt(setter)
+		if not _alive():
+			return false
+		if int(r["type"]) == 3:
+			if r["ok"]:
+				var ox: float = float(r["x"])
+				if ox > 0.0 and ox <= 900.0:
+					done = true
+					await _flash("✓ O 吊球成功！直接过网落对方场地 x=%.0f。" % ox, GOOD, 1.9)
+				else:
+					await _flash("吊球没过网/出界（x=%.0f）。等球高一点再按 O，别在太低时出手。" % ox, WARN, 2.2)
+			else:
+				await _flash("吊球没落稳，再等球高一点按 O。", WARN, 1.9)
+		elif r["kind"] == "timeout":
+			await _flash("球停在身前，按 O（吊球）偷空档。", WARN, 1.8)
+			await _sleep(0.2)
+		else:
+			await _flash("这次是 K 高传；对手前场空着，按 O 直接吊过去。", WARN, 2.0)
+			await _sleep(0.3)
+		if not done:
+			await _sleep(0.35)
+	return _alive()
+
+
+# ---- 站4：高速弹反（定点高速训练球，J 攻球顶起）----
+func _station_parry() -> bool:
+	var attacker: Player = own[2]
+	var shooter: Player = enemy[0]
+	_bench_except(attacker)
+	_task_meta("3-2 应变章｜站4 高速弹反", "定点高速训练球：蓄力跳后高点按 J")
+	_set_prompt("站4 高速弹反：这是一颗定点高速训练球（速度已超过 1500）。别用 K 垫——按住空格蓄力，松手起跳，在空中高点按 J 攻球动作把它弹起来！")
+	await _sleep(0.7)
+	while _alive():
+		await _wait_attack_ready(attacker)
+		_park_enemies()
+		_soft_reset(attacker)
+		_place(attacker, -360.0, -20.0, true, false)
+		_activate(attacker)
+		await _frames(4)
+		_clear_events()
+		_hold_ball(Vector2(-360.0, -250.0), 1, Game.teams[2], shooter)
+		ball.velocity = Vector2(-1700.0, -260.0)
+		ball.stop = false
+		ball.set_physics_process(false)
+		ball.update_target_pos()
+		_release_on_atk = true
+		print("[BetterTutorial] PARRY_BALL shooter_valid=", is_instance_valid(shooter), " ball_shooter=", (ball.shooter != null), " speed=", int(ball.speed), " frozen=", not ball.is_physics_processing())
+		await _flash("高速训练球就位！蓄力跳起来，高点按 J！", GOLD, 0.55)
+		var f := 0
+		var outcome := "miss"
+		while _alive() and f < 150:
+			if not events["atk"].is_empty():
+				var a = events["atk"][0]
+				if a["p"] == attacker and int(a["value"]) == 5000000:
+					outcome = "parry"
+				else:
+					outcome = "normal_atk"
+				break
+			if not events["dig"].is_empty():
+				outcome = "dig"
+				break
+			if not fall_history.is_empty():
+				outcome = "fall"
+				break
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if outcome == "parry":
+			await _flash("✓ 高速弹反成功！球被高高弹起，慢动作都出来了。", GOOD, 2.2)
+			return true
+		elif outcome == "dig":
+			await _flash("按 K 接重球不算弹反，球也没被顶起来。高速球用 J（攻球动作）顶回去。", WARN, 2.6)
+		elif outcome == "normal_atk":
+			await _flash("这次只是普通攻球。要在球高速且进身前时按 J，才会触发弹反。", WARN, 2.4)
+		elif outcome == "fall":
+			await _flash("没打中高速球。按住空格蓄力起跳，在空中高点按 J 用攻球动作碰它。", WARN, 2.4)
+		else:
+			await _flash("还没碰到高速球：蓄力起跳后，在空中高点按 J。再来一次。", WARN, 2.2)
+		await _wait_attack_ready(attacker)
+		await _sleep(0.65)
+	return false
+
+
+# ---- 站5：完美拦网（原生窗口/碰撞；BPB 动态提示沿用）----
+func _station_perfect_block() -> bool:
+	var blocker: Player = own[1]
+	_bench_except(blocker)
+	if _pb_mode == "blocked":
+		_task_meta("3-3 硬仗章｜站5 完美拦网", "开窗输入被 mod 设置关闭")
+		_set_prompt("检测到完美拦网增强把“技能键触发”和“跳跃键也可开窗”都关了，站5 无法开窗。请到设置→操作恢复其中一项，或暂时停用该 mod，再重新进入本关。")
+		return false
+	_task_meta("3-3 硬仗章｜站5 完美拦网：" + _pb_short_step())
+	_set_prompt(_pb_initial_prompt())
+	await _sleep(0.6)
+	var attempts := 0
+	while _alive():
+		attempts += 1
+		_park_enemies()
+		_soft_reset(blocker)
+		_place(blocker, -70.0, -20.0, true, true)
+		await _frames(5)
+		if not blocker.is_defend:
+			blocker.is_defend = true
+		_activate(blocker)
+		await _frames(3)
+		_clear_events()
+		_hold_ball(Vector2(-68.0, -286.0), 0, Game.teams[2], enemy[0])
+		# Fixed training target above the net; real jump/window/collision/result signals apply.
+		var f := 0
+		var window_seen := false
+		var empty_flash := false
+		var success := false
+		while _alive() and f < 900:
+			for w in events["window"]:
+				if w["p"] == blocker and bool(w["active"]):
+					window_seen = true
+			for rr in events["result"]:
+				# First-pass condition ONLY: native on_perfect_block_result(true).
+				if rr["p"] == blocker and bool(rr["success"]):
+					success = true
+			if success:
+				break
+			if window_seen and events["result"].is_empty() and not empty_flash and f > 0:
+				if not blocker.is_in_perfect_block_window():
+					empty_flash = true
+					await _flash("金环走完了，扣 0.3 体力；别急，下一球回满。等球到手臂前再按一次%s。" % _pb_open_phrase(), WARN, 2.8)
+			if not is_instance_valid(blocker) or not blocker.visible:
+				break
+			if is_instance_valid(ball) and not events["result"].is_empty():
+				break
+			if is_instance_valid(ball) and (ball.global_position.distance_to(Vector2(-68.0, -286.0)) > 160.0 or fall_history.size() > 0):
+				break
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if success:
+			await _flash("✓ 完美拦网！球没被击退，体力与拦网姿态回满（金边约 0.5s）。", GOOD, 2.4)
+			return true
+		if events["result"].is_empty() and window_seen:
+			await _flash("这球没能完美拦下：下次等球更靠近网口/手臂时，在空中再按一次%s。" % _pb_open_phrase(), WARN, 2.6)
+		elif events["result"].is_empty():
+			if _pb_mode == "skill_only":
+				await _flash("还没开成完美窗口：本关已自动张臂，别再按 S；起跳后人在空中时按%s开窗（跳跃键只负责起跳），环亮时被球撞到才算。" % _pb_skill_phrase(), WARN, 3.2)
+			else:
+				await _flash("还没开成完美窗口：本关已自动张臂，别再按 S；起跳后人在空中时按%s，环亮时被球撞到才算。" % _pb_open_phrase(), WARN, 3.0)
+		else:
+			await _flash("这次只碰到普通拦网。试试在空中提前一点点按%s，让 0.25 秒环包住触球。" % _pb_open_phrase(), WARN, 2.8)
+		_ball_stash()
+		await _sleep(0.55)
+		if attempts >= 100:
+			return false
+	return false
+
+
+# ---- 站6：保护与续航·关键分（连续两球 K 救起，第二球为关键分模拟）----
+func _station_protection_clutch() -> bool:
+	var defender: Player = own[2]
+	_bench_except(defender)
+	_task_meta("3-3 硬仗章｜站6 保护与续航·关键分", "第一球：跑到后场按 K")
+	_set_prompt("站6 保护与续航：先救常规球——按住 A 往左跑到后场（x<-695），到位后按 K 把球垫起。")
+	await _sleep(0.7)
+	# --- ball 1: must walk to backcourt, then save with K ---
+	var first_done := false
+	while _alive() and not first_done:
+		_soft_reset(defender)
+		_place(defender, -560.0, -20.0, true, false)
+		_activate(defender)
+		await _frames(4)
+		_set_meta("进度 6/6 ｜ 3-3 硬仗｜站6 保护续航·关键分 ｜ 第一球：按住 A 走到后场 x<-690")
+		var f := 0
+		var walked := false
+		while _alive() and f < 900:
+			if defender.global_position.x < -690.0:
+				walked = true
+				break
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not walked:
+			await _flash("还站在前中场！先按住 A 或左方向键，跑到后场 x<-690 附近。", WARN, 2.4)
+			continue
+		_activate(defender)
+		await _frames(2)
+		_clear_events()
+		_soft_reset(defender)
+		_hold_ball(defender.global_position + Vector2(-28.0, -58.0), 0, Game.teams[2], enemy[0])
+		_release_on_dig = true
+		_set_meta("进度 6/6 ｜ 3-3 硬仗｜站6 保护续航·关键分 ｜ 第一球：到位后按 K 救球")
+		var g := 0
+		while _alive() and g < 720:
+			if not events["dig"].is_empty():
+				var e = events["dig"][0]
+				if e["p"] == defender and int(e["type"]) == 0:
+					first_done = true
+				else:
+					await _flash("救球按 K（高传/垫球键）把球垫高；不是吊球 O 或攻球 J。", WARN, 2.2)
+				break
+			g += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not first_done:
+			await _sleep(0.3)
+	await _flash("第一球 ✓ 救回来了！别松劲，还没结束。", GOOD, 1.3)
+	await _sleep(0.35)
+	if not _alive():
+		return false
+	# --- ball 2: simulated key point, consecutive second save ---
+	_task_meta("3-3 硬仗章｜站6 保护与续航·关键分", "关键分模拟 10:10：再按 K 救一球")
+	_set_prompt("站6 关键分（模拟 10:10，只是教学标签，不改真实比分）：顶住！球又来了——按 K 把关键球垫起，连续两球守住才算通过。")
+	await _sleep(0.4)
+	var key_done := false
+	while _alive() and not key_done:
+		_bench_except(defender)
+		_soft_reset(defender)
+		_place(defender, -705.0, -20.0, true, false)
+		_activate(defender)
+		await _frames(3)
+		_clear_events()
+		_hold_ball(defender.global_position + Vector2(-24.0, -58.0), 0, Game.teams[2], enemy[0])
+		_release_on_dig = true
+		var g := 0
+		while _alive() and g < 720:
+			if not events["dig"].is_empty():
+				var e = events["dig"][0]
+				if e["p"] == defender and int(e["type"]) == 0:
+					key_done = true
+				else:
+					await _flash("关键球同样按 K（高传/垫球键）垫起，不是吊球 O 或攻球 J。", WARN, 2.2)
+				break
+			g += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not key_done:
+			await _sleep(0.3)
+	await _flash("✓ 关键分救起！两球连续守住，保护与续航通过。", GOOD, 2.0)
+	return _alive()
