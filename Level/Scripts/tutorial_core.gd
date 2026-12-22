@@ -1,11 +1,11 @@
 extends Node
-## BetterTutorial 0.2.0 shared tutorial runtime.
-## All five appended levels are offline Stage scripts; fixed trial roster, never writes PlayerSaving.
+## BetterTutorial 0.3.0 shared tutorial runtime.
+## Three appended offline Stage cards: BasicOps_v3 / BasicSkills_v3 / Advanced_v3 (new IDs, old stars inert).
 
 const TITLES := {
-	"Tutor01_BasicOps": {"no": "22", "name": "基础操作", "hint": "移动 / 冲刺 / 蓄力跳 / 发球"},
-	"Tutor02_BasicSkills": {"no": "23", "name": "基础技巧", "hint": "K 垫高 → K 送高 → J 平扣"},
-	"Tutor03_Advanced": {"no": "24", "name": "进阶技巧", "hint": "三章六站：控点 / 应变 / 硬仗"},
+	"Tutor01_BasicOps_v3": {"no": "22", "name": "基础操作", "hint": "移动 / 发球 / 接传扣 / 普通拦网 / 规则"},
+	"Tutor02_BasicSkills_v3": {"no": "23", "name": "基础技巧", "hint": "落点 / 探头 / 二触攻 / 高球上冲 / 配合"},
+	"Tutor03_Advanced_v3": {"no": "24", "name": "进阶技巧", "hint": "补扣 / 空摘调整攻 / 弹反 / 完美拦网"},
 }
 
 const GOLD := Color(1.0, 0.78, 0.24)
@@ -57,8 +57,8 @@ func run() -> void:
 		return
 	_build_hud()
 	_set_title()
-	_set_prompt("教练正在布置训练场……")
-	_set_meta("本地离线教学关（BetterTutorial 0.2.0）")
+	_set_prompt("准备训练场。")
+	_set_meta("本地离线教学关（BetterTutorial 0.3.0）")
 	await _sleep(0.25)
 	await _prepare_session()
 	if not is_instance_valid(self) or _done:
@@ -66,12 +66,12 @@ func run() -> void:
 	_entered = true
 	print("[BetterTutorial] ENTER level=", level_id, " version=", Game.version, " own=", own.size())
 	match level_id:
-		"Tutor01_BasicOps":
-			await _run_basic_ops()
-		"Tutor02_BasicSkills":
-			await _run_basic_skills()
-		"Tutor03_Advanced":
-			await _run_advanced()
+		"Tutor01_BasicOps_v3":
+			await _v3_run_basic_ops()
+		"Tutor02_BasicSkills_v3":
+			await _v3_run_basic_skills()
+		"Tutor03_Advanced_v3":
+			await _v3_run_advanced()
 		_:
 			await _finish(true)
 
@@ -332,8 +332,8 @@ func _clear_events() -> void:
 
 
 func _on_dig(type: Player.DigType, is_cancel: bool, angle: Vector2, length: float, p: Player) -> void:
-	print("[BetterTutorial] EV dig type=", int(type), " p=", p.player_name)
-	events["dig"].append({"p": p, "type": int(type), "is_cancel": is_cancel, "angle": angle, "length": length})
+	print("[BetterTutorial] EV dig type=", int(type), " p=", p.player_name, " py=", int(p.global_position.y))
+	events["dig"].append({"p": p, "type": int(type), "is_cancel": is_cancel, "angle": angle, "length": length, "py": p.global_position.y})
 	if _release_on_dig and is_instance_valid(ball):
 		ball.stop = false
 
@@ -1891,3 +1891,1073 @@ func _station_protection_clutch() -> bool:
 			await _sleep(0.3)
 	await _flash("✓ 关键分救起！两球连续守住，保护与续航通过。", GOOD, 2.0)
 	return _alive()
+
+
+# ===========================================================================
+# 0.3.0 新三档：全部在游戏内只给短断言/动作指令（≤约20字，最多两行）
+# 22 基础操作：现实新人操作 + 全部纯移动
+# 23 基础技巧：现实高手可做的技巧 + 移动/冲刺搭配 + 配合意识
+# 24 进阶技巧：只有游戏里才有的动作/连招
+# ===========================================================================
+
+var _v3_quiz_wait := false
+var _v3_quiz_answer := 0
+
+
+func _input(event: InputEvent) -> void:
+	if not _v3_quiz_wait:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var kc: int = int(event.physical_keycode)
+		if kc == 0:
+			kc = int(event.keycode)
+		if kc == KEY_1:
+			_v3_quiz_answer = 1
+			_v3_quiz_wait = false
+		elif kc == KEY_2:
+			_v3_quiz_answer = 2
+			_v3_quiz_wait = false
+
+
+# ---- shared v3 helpers ----
+func _v3_attack_feed(p: Player, x: float, ball_pos: Vector2, hit_times: int, max_wait: int = 720, check_land: bool = true) -> Dictionary:
+	var res := {"ok": false, "kind": "idle", "type": -1, "x": 0.0, "value": 0}
+	if not _alive():
+		return res
+	await _wait_attack_ready(p)
+	_park_enemies()
+	_bench_except(p)
+	_soft_reset(p)
+	_place(p, x, -20.0, true, false)
+	_activate(p)
+	await _frames(4)
+	_clear_events()
+	_hold_ball(ball_pos, hit_times, Game.teams[1])
+	_release_on_atk = true
+	var f := 0
+	while _alive() and f < max_wait and events["atk"].is_empty() and events["dig"].is_empty():
+		f += 1
+		await get_tree().process_frame
+	if not _alive():
+		return res
+	if not events["dig"].is_empty():
+		res["kind"] = "dig"
+		res["type"] = int(events["dig"][0]["type"])
+		return res
+	if events["atk"].is_empty():
+		res["kind"] = "timeout"
+		return res
+	var a = events["atk"][0]
+	res["kind"] = "atk"
+	res["type"] = int(a["type"])
+	res["value"] = int(a["value"])
+	if not check_land:
+		res["ok"] = true
+		print("[BetterTutorial] SHOT type=", int(res["type"]), " no_land_check value=", int(res["value"]))
+		return res
+	var g := 0
+	while _alive() and g < 480 and fall_history.is_empty():
+		g += 1
+		await get_tree().process_frame
+	if not _alive():
+		return res
+	if fall_history.is_empty():
+		res["kind"] = "no_land"
+		return res
+	res["x"] = float(fall_history[0]["x"])
+	res["ok"] = true
+	print("[BetterTutorial] SHOT type=", int(res["type"]), " x=", int(round(float(res["x"]))), " value=", int(res["value"]))
+	return res
+
+
+func _v3_serve_to(p: Player, min_x: float, max_x: float, success_text: String) -> bool:
+	await _sleep(0.8)
+	var attempts := 0
+	while _alive():
+		attempts += 1
+		_clear_events()
+		_setup_real_serve(p)
+		var f := 0
+		var warned := false
+		while _alive() and fall_history.is_empty() and f < 60 * 18:
+			f += 1
+			if not warned and f > 260 and events["jump"].is_empty():
+				warned = true
+				await _flash("先按 K 抛球。", SOFT, 1.6)
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if fall_history.is_empty():
+			await _flash("重发一次。", WARN, 1.4)
+			continue
+		var fx: float = float(fall_history[0]["x"])
+		print("[BetterTutorial] SERVE x=", int(round(fx)), " target=", int(min_x), "..", int(max_x), " attempt=", attempts)
+		if fx > min_x and fx <= max_x:
+			await _flash(success_text, GOOD, 1.5)
+			return true
+		if fx > max_x:
+			await _flash("出界，重发。", WARN, 1.4)
+		elif fx > 0.0:
+			await _flash("偏浅，再发深一点。", WARN, 1.5)
+		else:
+			await _flash("下网，重发。", WARN, 1.4)
+		await _sleep(0.3)
+	return false
+
+
+func _v3_pb_prompt() -> String:
+	match _pb_mode:
+		"skill_only":
+			return "蓄力跳；空中按技能键 R 开完美拦网（不用改设置）。"
+		"both":
+			return "蓄力跳；空中按跳跃键或技能键 R 开完美拦网。"
+		"jump_only", "native":
+			return "蓄力跳；空中再按跳跃键开完美拦网。"
+		_:
+			return "设置→操作：开启技能键或跳跃开窗。"
+
+
+func _v3_pb_meta() -> String:
+	match _pb_mode:
+		"skill_only":
+			return "蓄力跳 → 空中技能键 R"
+		"both":
+			return "蓄力跳 → 跳跃键或 R"
+		"jump_only", "native":
+			return "蓄力跳 → 空中跳跃键"
+		_:
+			return "开窗方式被关闭"
+
+
+# ===================== 22 基础操作（7 站） =====================
+func _v3_run_basic_ops() -> void:
+	_task_total = 7
+	_task_done = 0
+	_park_enemies()
+	_ball_stash()
+	_set_prompt("七站全过，才算通关。")
+	_set_meta("进度 0/7 ｜ 22 基础操作")
+	await _sleep(1.0)
+	if not _alive():
+		return
+	if not await _v3_basic_move_dash():
+		return
+	_task_done = 1
+	await _flash("✓ 站1 通过", GOOD, 0.9)
+	await _sleep(0.25)
+	if not await _v3_basic_jump_updash():
+		return
+	_task_done = 2
+	await _flash("✓ 站2 通过", GOOD, 0.9)
+	await _sleep(0.25)
+	if not await _v3_basic_serve():
+		return
+	_task_done = 3
+	await _flash("✓ 站3 通过", GOOD, 0.9)
+	await _sleep(0.25)
+	if not await _v3_basic_receive_set():
+		return
+	_task_done = 4
+	await _flash("✓ 站4 通过", GOOD, 0.9)
+	await _sleep(0.25)
+	if not await _v3_basic_normal_block():
+		return
+	_task_done = 5
+	await _flash("✓ 站5 通过", GOOD, 0.9)
+	await _sleep(0.25)
+	if not await _v3_basic_three_touch():
+		return
+	_task_done = 6
+	await _flash("✓ 站6 通过", GOOD, 0.9)
+	await _sleep(0.25)
+	if not await _v3_basic_rules():
+		return
+	_task_done = 7
+	await _flash("✓ 基础操作通过", GOOD, 1.8)
+	await _sleep(0.6)
+	await _finish(true)
+
+
+func _v3_basic_move_dash() -> bool:
+	var p: Player = own[0]
+	_bench_except(p)
+	_park_enemies()
+	_ball_stash()
+	_place(p, -430.0, -20.0, true, false)
+	_activate(p)
+	_clear_events()
+	_task_meta("站1 移动与冲刺")
+	_set_prompt("A 向左，D 向右。")
+	var start_x: float = p.global_position.x
+	var left := false
+	var right := false
+	var f := 0
+	var hinted := false
+	while _alive() and not (left and right):
+		var dx: float = p.global_position.x - start_x
+		if dx < -40.0:
+			left = true
+		if dx > 40.0:
+			right = true
+		f += 1
+		if not hinted and f > 360:
+			hinted = true
+			await _flash("按住 A 或 D 走一步。", SOFT, 1.8)
+		await get_tree().process_frame
+	if not _alive():
+		return false
+	await _flash("✓ 移动通过", GOOD, 0.9)
+	_clear_events()
+	_set_prompt("按住方向，再按 Shift。")
+	f = 0
+	hinted = false
+	while _alive() and events["dash"].is_empty():
+		f += 1
+		if not hinted and f > 320:
+			hinted = true
+			await _flash("先按住方向，再按 Shift。", SOFT, 1.8)
+		await get_tree().process_frame
+	await _flash("✓ 冲刺通过", GOOD, 1.0)
+	return _alive()
+
+
+func _v3_basic_jump_updash() -> bool:
+	var p: Player = own[0]
+	_bench_except(p)
+	_park_enemies()
+	_ball_stash()
+	_task_meta("站2 蓄力跳与空中上冲")
+	while _alive():
+		_place(p, -430.0, -20.0, true, false)
+		_activate(p)
+		_clear_events()
+		_set_prompt("按住空格蓄力，松手起跳。")
+		var f := 0
+		var jumped := false
+		var hinted := false
+		while _alive() and f < 720 and not jumped:
+			for e in events["jump"]:
+				if e["p"] == p and float(e["value"]) >= 0.75:
+					jumped = true
+			f += 1
+			if not hinted and f > 260:
+				hinted = true
+				await _flash("空格多按一会儿，再松开。", SOFT, 1.8)
+			if not jumped:
+				await get_tree().process_frame
+		if not _alive():
+			return false
+		if not jumped:
+			await _flash("蓄力不够，再试。", WARN, 1.3)
+			continue
+		await _flash("✓ 蓄力跳", GOOD, 0.7)
+		_clear_events()
+		_set_prompt("空中按住 W，再按 Shift。")
+		f = 0
+		var up_dashed := false
+		hinted = false
+		while _alive() and f < 260:
+			for e in events["dash"]:
+				if e["p"] == p and (e["dir"] as Vector2).y < -0.1:
+					up_dashed = true
+			f += 1
+			if not hinted and f > 100:
+				hinted = true
+				await _flash("按住 W 再按 Shift。", SOFT, 1.5)
+			if not up_dashed:
+				await get_tree().process_frame
+		if not _alive():
+			return false
+		if up_dashed:
+			await _flash("✓ 空中上冲", GOOD, 1.1)
+			return true
+		await _flash("没冲上去，再试。", WARN, 1.3)
+		await _sleep(0.35)
+	return false
+
+
+func _v3_basic_serve() -> bool:
+	var p: Player = own[0]
+	_bench_except(p)
+	_park_enemies()
+	_ball_stash()
+	_task_meta("站3 发球入界")
+	_set_prompt("发球：K 抛球 → 蓄力跳 → D 追球 → J。")
+	return await _v3_serve_to(p, 0.0, 900.0, "✓ 发进界内")
+
+
+func _v3_basic_receive_set() -> bool:
+	var p: Player = own[0]
+	_bench_except(p)
+	_park_enemies()
+	_ball_stash()
+	_task_meta("站4 接发与二传", "先垫高")
+	_set_prompt("接发：按 K 把球垫高。")
+	var got := false
+	while _alive() and not got:
+		_park_enemies()
+		_bench_except(p)
+		_place(p, -520.0, -20.0, true, false)
+		_activate(p)
+		_clear_events()
+		_hold_ball(p.global_position + Vector2(-24.0, -58.0), 0, Game.teams[2], enemy[0])
+		_release_on_dig = true
+		var f := 0
+		while _alive() and f < 720 and events["dig"].is_empty():
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not events["dig"].is_empty():
+			var e = events["dig"][0]
+			if e["p"] == p and int(e["type"]) == 0:
+				got = true
+				await _flash("✓ 垫起", GOOD, 0.9)
+			else:
+				await _flash("用 K 垫高。", WARN, 1.2)
+		else:
+			await _flash("按 K 垫高。", WARN, 1.2)
+		if not got:
+			await _sleep(0.25)
+	if not _alive():
+		return false
+	await _sleep(0.25)
+	_task_meta("站4 接发与二传", "再传高")
+	_set_prompt("二传：按 K 把球传高。")
+	got = false
+	while _alive() and not got:
+		var r: Dictionary = await _second_touch_attempt(p)
+		if not _alive():
+			return false
+		if r["ok"] and int(r["type"]) == 0:
+			got = true
+			await _flash("✓ 传高", GOOD, 0.9)
+		else:
+			await _flash("用 K 把球传高。", WARN, 1.2)
+			await _sleep(0.25)
+	return _alive()
+
+
+func _v3_basic_normal_block() -> bool:
+	var p: Player = own[1]
+	_bench_except(p)
+	_park_enemies()
+	_ball_stash()
+	_task_meta("站5 张臂与普通拦网")
+	while _alive():
+		_park_enemies()
+		_bench_except(p)
+		_soft_reset(p)
+		_place(p, -70.0, -20.0, true, false)
+		_activate(p)
+		await _frames(3)
+		_clear_events()
+		_set_prompt("按 S 张臂。")
+		var f := 0
+		var armed := false
+		while _alive() and f < 600 and not armed:
+			for e in events["defend"]:
+				if e["p"] == p and bool(e["value"]):
+					armed = true
+			f += 1
+			if not armed:
+				await get_tree().process_frame
+		if not _alive():
+			return false
+		if not armed:
+			await _flash("按 S 张臂。", WARN, 1.3)
+			continue
+		await _flash("✓ 张臂", GOOD, 0.7)
+		_clear_events()
+		_set_prompt("起跳拦球：按住空格，松手起跳。")
+		_hold_ball(Vector2(-68.0, -286.0), 0, Game.teams[2], enemy[0])
+		await _sleep(0.3)
+		f = 0
+		var blocked := false
+		var hinted := false
+		while _alive() and f < 520:
+			if p.is_knocked_back or ball.global_position.distance_to(Vector2(-68.0, -286.0)) > 6.0:
+				blocked = true
+				break
+			f += 1
+			if not hinted and f > 200:
+				hinted = true
+				await _flash("按住空格，松开起跳。", SOFT, 1.5)
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if blocked:
+			await _flash("✓ 普通拦网", GOOD, 1.1)
+			return true
+		await _flash("没拦到，再试。", WARN, 1.2)
+		await _sleep(0.3)
+	return false
+
+
+func _v3_basic_three_touch() -> bool:
+	var p0: Player = own[0]
+	var p1: Player = own[1]
+	var p2: Player = own[2]
+	_park_enemies()
+	_ball_stash()
+	_show_own_positions(p0, p1, p2)
+	_task_meta("站6 三拍过网", "第一拍：K 垫高")
+	_set_prompt("第一拍：按 K 把球垫高。")
+	await _sleep(0.6)
+	var done := false
+	while _alive() and not done:
+		_show_own_positions(p0, p1, p2)
+		_soft_reset(p0)
+		_clear_events()
+		_activate(p0)
+		await _frames(3)
+		_hold_ball(p0.global_position + Vector2(30.0, -55.0), 0, Game.teams[1])
+		_release_on_dig = true
+		var f := 0
+		while _alive() and f < 900 and events["dig"].is_empty():
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not events["dig"].is_empty():
+			var e = events["dig"][0]
+			if e["p"] == p0 and int(e["type"]) == 0:
+				done = true
+				ball.stop = false
+			else:
+				await _flash("第一拍：用 K 垫高。", WARN, 1.2)
+		else:
+			await _flash("按 K 垫高。", WARN, 1.0)
+		if not done:
+			await _sleep(0.2)
+	if not _alive():
+		return false
+	await _flash("✓ 第一拍", GOOD, 0.8)
+	_task_meta("站6 三拍过网", "第二拍：K 传高")
+	_set_prompt("第二拍：按 K 把球传高。")
+	await _sleep(0.3)
+	done = false
+	while _alive() and not done:
+		_show_own_positions(p0, p1, p2)
+		_soft_reset(p1)
+		_clear_events()
+		_activate(p1)
+		await _frames(3)
+		_hold_ball(p1.global_position + Vector2(30.0, -55.0), 1, Game.teams[1])
+		_release_on_dig = true
+		var f := 0
+		while _alive() and f < 900 and events["dig"].is_empty():
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not events["dig"].is_empty():
+			var e = events["dig"][0]
+			if e["p"] == p1 and int(e["type"]) == 0:
+				done = true
+				ball.stop = false
+			else:
+				await _flash("第二拍：用 K 传高。", WARN, 1.2)
+		else:
+			await _flash("按 K 传高。", WARN, 1.0)
+		if not done:
+			await _sleep(0.2)
+	if not _alive():
+		return false
+	await _flash("✓ 第二拍", GOOD, 0.8)
+	_task_meta("站6 三拍过网", "第三拍：J 平扣过网")
+	_set_prompt("第三拍：蓄力跳，高点按 J 过网。")
+	await _sleep(0.3)
+	done = false
+	while _alive() and not done:
+		_show_own_positions(p0, p1, p2)
+		await _wait_attack_ready(p2)
+		_soft_reset(p2)
+		_clear_events()
+		_activate(p2)
+		await _frames(3)
+		_hold_ball(p2.global_position + Vector2(0.0, -230.0), 2, Game.teams[1])
+		_release_on_atk = true
+		var f := 0
+		var hit := false
+		while _alive() and f < 720 and events["atk"].is_empty() and events["dig"].is_empty():
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not events["atk"].is_empty():
+			var a = events["atk"][0]
+			if a["p"] == p2 and int(a["type"]) == 1:
+				hit = true
+				ball.stop = false
+			elif a["p"] == p2 and int(a["type"]) == 2:
+				await _flash("第三拍用 J 平扣。", WARN, 1.3)
+			else:
+				await _flash("用 J 平扣过网。", WARN, 1.2)
+		elif not events["dig"].is_empty():
+			await _flash("第三拍按 J，不用 K。", WARN, 1.3)
+		else:
+			await _flash("起跳，高点按 J。", WARN, 1.2)
+		if hit:
+			var g := 0
+			while _alive() and g < 600 and fall_history.is_empty():
+				g += 1
+				await get_tree().process_frame
+			if not _alive():
+				return false
+			if not fall_history.is_empty():
+				var fx: float = float(fall_history[0]["x"])
+				print("[BetterTutorial] THREE_TOUCH_LAND x=", int(round(fx)))
+				if fx > 0.0 and fx <= 900.0:
+					done = true
+					await _flash("✓ 三拍过网", GOOD, 1.2)
+					break
+				await _flash("没过网，重来。", WARN, 1.3)
+			else:
+				await _flash("没过网，重来。", WARN, 1.3)
+		await _wait_attack_ready(p2)
+		await _sleep(0.25)
+	return _alive()
+
+
+func _v3_basic_rules() -> bool:
+	var qs: Array = [
+		{"q": "一队最多三次触球。", "a": 1, "fix": "一队最多三触。"},
+		{"q": "球压边线算出界。", "a": 2, "fix": "压线算界内。"},
+		{"q": "同一人连触两次算连击。", "a": 1, "fix": "连触两次算连击。"},
+		{"q": "发球后要回位防守。", "a": 1, "fix": "发完球回位防守。"},
+	]
+	_task_meta("站7 规则四问")
+	for i in qs.size():
+		var qi = qs[i]
+		_set_prompt(str(qi["q"]))
+		_set_meta("进度 7/7 ｜ 站7 规则四问 ｜ 第 %d/4 题 ｜ 对按 1 · 错按 2" % (i + 1))
+		var solved := false
+		while _alive() and not solved:
+			_v3_quiz_answer = 0
+			_v3_quiz_wait = true
+			while _alive() and _v3_quiz_answer == 0:
+				await get_tree().process_frame
+			_v3_quiz_wait = false
+			if not _alive():
+				return false
+			if int(_v3_quiz_answer) == int(qi["a"]):
+				solved = true
+				await _flash("✓ 答对", GOOD, 0.8)
+			else:
+				await _flash("✗ " + str(qi["fix"]), WARN, 1.7)
+		if not _alive():
+			return false
+		await _sleep(0.2)
+	return _alive()
+
+
+# ===================== 23 基础技巧（6 站） =====================
+func _v3_run_basic_skills() -> void:
+	_task_total = 6
+	_task_done = 0
+	_park_enemies()
+	_ball_stash()
+	_set_prompt("六站全过，才算通关。")
+	_set_meta("进度 0/6 ｜ 23 基础技巧")
+	await _sleep(1.0)
+	if not _alive():
+		return
+	if not await _v3_skill_serve_placement():
+		return
+	_task_done = 1
+	await _flash("✓ 站1 通过", GOOD, 0.9)
+	await _sleep(0.25)
+	if not await _v3_skill_attack_lines():
+		return
+	_task_done = 2
+	await _flash("✓ 站2 通过", GOOD, 0.9)
+	await _sleep(0.25)
+	if not await _v3_skill_probe():
+		return
+	_task_done = 3
+	await _flash("✓ 站3 通过", GOOD, 0.9)
+	await _sleep(0.25)
+	if not await _v3_skill_second_attack():
+		return
+	_task_done = 4
+	await _flash("✓ 站4 通过", GOOD, 0.9)
+	await _sleep(0.25)
+	if not await _v3_skill_high_ball_updash():
+		return
+	_task_done = 5
+	await _flash("✓ 站5 通过", GOOD, 0.9)
+	await _sleep(0.25)
+	if not await _v3_skill_no_steal():
+		return
+	_task_done = 6
+	await _flash("✓ 基础技巧通过", GOOD, 1.8)
+	await _sleep(0.6)
+	await _finish(true)
+
+
+func _v3_skill_serve_placement() -> bool:
+	var p: Player = own[0]
+	_bench_except(p)
+	_park_enemies()
+	_ball_stash()
+	_task_meta("站1 发球落点·深区")
+	_set_prompt("发球到深区：K → 蓄力跳 → D → J。")
+	return await _v3_serve_to(p, 380.0, 900.0, "✓ 落点深区")
+
+
+func _v3_skill_attack_lines() -> bool:
+	var p: Player = own[2]
+	_bench_except(p)
+	_task_meta("站2 扣球两条线", "先 J 打深")
+	_set_prompt("J 平扣：蓄力跳，高点按 J。")
+	await _sleep(0.7)
+	var done := false
+	while _alive() and not done:
+		await _wait_attack_ready(p)
+		var r: Dictionary = await _attack_attempt(p, -250.0, 230.0)
+		if not _alive():
+			return false
+		if r["ok"] and int(r["type"]) == 1 and float(r["x"]) >= 450.0 and float(r["x"]) <= 900.0:
+			done = true
+			await _flash("✓ 落点深区", GOOD, 1.0)
+		elif r["kind"] == "dig":
+			await _flash("按 J 平扣。", WARN, 1.2)
+		elif r["ok"] and int(r["type"]) == 1 and float(r["x"]) > 0.0 and float(r["x"]) < 450.0:
+			await _flash("太浅，再打深一点。", WARN, 1.4)
+		elif r["ok"]:
+			await _flash("出界，再收一点。", WARN, 1.4)
+		else:
+			await _flash("高点按 J 平扣。", WARN, 1.2)
+		if not done:
+			await _wait_attack_ready(p)
+			await _sleep(0.25)
+	_task_meta("站2 扣球两条线", "再 U 压前")
+	_set_prompt("U 压前：蓄力跳，高点按 U。")
+	await _sleep(0.5)
+	done = false
+	while _alive() and not done:
+		await _wait_attack_ready(p)
+		var r: Dictionary = await _attack_attempt(p, -100.0, 250.0, 720, 70.0)
+		if not _alive():
+			return false
+		if r["ok"] and int(r["type"]) == 2 and float(r["x"]) > 0.0 and float(r["x"]) < 600.0:
+			done = true
+			await _flash("✓ 压前成功", GOOD, 1.0)
+		elif r["kind"] == "dig":
+			await _flash("按 U 钉地板。", WARN, 1.2)
+		elif r["ok"] and int(r["type"]) == 2 and float(r["x"]) > 0.0 and float(r["x"]) >= 600.0:
+			await _flash("偏深，再压前一点。", WARN, 1.4)
+		elif r["ok"]:
+			await _flash("出界，再压前一点。", WARN, 1.4)
+		else:
+			await _flash("高点按 U 钉地板。", WARN, 1.2)
+		if not done:
+			await _wait_attack_ready(p)
+			await _sleep(0.25)
+	return _alive()
+
+
+func _v3_skill_probe() -> bool:
+	var p: Player = own[2]
+	_bench_except(p)
+	_task_meta("站3 探头·一触攻")
+	_set_prompt("探头：蓄力跳，高点按 J。")
+	await _sleep(0.6)
+	while _alive():
+		var r: Dictionary = await _v3_attack_feed(p, -200.0, Vector2(-200.0, -255.0), 0, 720, true)
+		if not _alive():
+			return false
+		if r["ok"] and int(r["type"]) in [1, 2] and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
+			await _flash("✓ 探头成功", GOOD, 1.1)
+			return true
+		if r["kind"] == "dig":
+			await _flash("用 J 或 U 扣，不用 K。", WARN, 1.3)
+		elif r["ok"]:
+			await _flash("出界，再收一点。", WARN, 1.3)
+		else:
+			await _flash("高点按 J 扣下去。", WARN, 1.2)
+		await _wait_attack_ready(p)
+		await _sleep(0.25)
+	return false
+
+
+func _v3_skill_second_attack() -> bool:
+	var p: Player = own[0]
+	_bench_except(p)
+	_task_meta("站4 二触攻")
+	_set_prompt("二触攻：跳起按 J 过网。")
+	await _sleep(0.6)
+	while _alive():
+		var r: Dictionary = await _v3_attack_feed(p, -260.0, Vector2(-260.0, -250.0), 1, 720, true)
+		if not _alive():
+			return false
+		if r["ok"] and int(r["type"]) in [1, 2] and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
+			await _flash("✓ 二触攻成功", GOOD, 1.1)
+			return true
+		if r["kind"] == "dig":
+			await _flash("用 J 或 U 扣，不用 K。", WARN, 1.3)
+		elif r["ok"]:
+			await _flash("出界，再收一点。", WARN, 1.3)
+		else:
+			await _flash("高点按 J 扣下去。", WARN, 1.2)
+		await _wait_attack_ready(p)
+		await _sleep(0.25)
+	return false
+
+
+func _v3_skill_high_ball_updash() -> bool:
+	var p: Player = own[2]
+	_bench_except(p)
+	_task_meta("站5 高球·上冲够高")
+	_set_prompt("高球：跳 → W+Shift 上冲 → J。")
+	await _sleep(0.6)
+	while _alive():
+		var r: Dictionary = await _v3_attack_feed(p, -250.0, Vector2(-250.0, -380.0), 2, 720, true)
+		if not _alive():
+			return false
+		if r["ok"] and int(r["type"]) in [1, 2] and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
+			await _flash("✓ 高球扣过", GOOD, 1.1)
+			return true
+		if r["kind"] == "dig":
+			await _flash("用 J 或 U 扣。", WARN, 1.2)
+		elif r["ok"]:
+			await _flash("出界，再收一点。", WARN, 1.3)
+		else:
+			await _flash("跳起，W+Shift 上冲够球。", WARN, 1.4)
+		await _wait_attack_ready(p)
+		await _sleep(0.25)
+	return false
+
+
+func _v3_skill_no_steal() -> bool:
+	var p: Player = own[1]
+	var mate: Player = own[0]
+	_bench_except(p)
+	_park_enemies()
+	_ball_stash()
+	_task_meta("站6 不抢球")
+	while _alive():
+		_park_enemies()
+		_bench_except(p)
+		_soft_reset(p)
+		_place(p, -400.0, -20.0, true, false)
+		_activate(p)
+		await _frames(3)
+		_clear_events()
+		_set_prompt("这球归队友：按 S 张臂。")
+		var f := 0
+		var armed := false
+		while _alive() and f < 600 and not armed:
+			for e in events["defend"]:
+				if e["p"] == p and bool(e["value"]):
+					armed = true
+			f += 1
+			if not armed:
+				await get_tree().process_frame
+		if not _alive():
+			return false
+		if not armed:
+			await _flash("按 S 张臂让开。", WARN, 1.2)
+			continue
+		await _flash("✓ 让开", GOOD, 0.8)
+		break
+	if not _alive():
+		return false
+	await _sleep(0.2)
+	_bench_except(mate)
+	_park_enemies()
+	_place(mate, -260.0, -20.0, true, false)
+	_activate(mate)
+	_task_meta("站6 不抢球", "队友接球")
+	while _alive():
+		_bench_except(mate)
+		_soft_reset(mate)
+		_place(mate, -260.0, -20.0, true, false)
+		_activate(mate)
+		_clear_events()
+		_set_prompt("队友接球：按 K 把球垫高。")
+		_hold_ball(mate.global_position + Vector2(30.0, -55.0), 0, Game.teams[1])
+		_release_on_dig = true
+		var f := 0
+		var got := false
+		while _alive() and f < 720 and events["dig"].is_empty():
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not events["dig"].is_empty():
+			var e = events["dig"][0]
+			if e["p"] == mate and int(e["type"]) == 0:
+				got = true
+				await _flash("✓ 不抢球", GOOD, 1.1)
+				return true
+			await _flash("按 K 垫高。", WARN, 1.2)
+		else:
+			await _flash("按 K 垫高。", WARN, 1.1)
+		await _sleep(0.2)
+	return false
+
+
+# ===================== 24 进阶技巧（4 站，仅游戏专属） =====================
+func _v3_run_advanced() -> void:
+	_task_total = 4
+	_task_done = 0
+	_refresh_perfect_block_hints()
+	_park_enemies()
+	_ball_stash()
+	_set_prompt("四站全过，才算通关。")
+	_set_meta("进度 0/4 ｜ 24 进阶技巧")
+	await _sleep(1.0)
+	if not _alive():
+		return
+	if not await _v3_adv_putback():
+		return
+	_task_done = 1
+	await _flash("✓ 站1 通过", GOOD, 0.9)
+	await _sleep(0.25)
+	if not await _v3_adv_air_adjust():
+		return
+	_task_done = 2
+	await _flash("✓ 站2 通过", GOOD, 0.9)
+	await _sleep(0.25)
+	if not await _v3_adv_parry():
+		return
+	_task_done = 3
+	await _flash("✓ 站3 通过", GOOD, 0.9)
+	await _sleep(0.25)
+	if not await _v3_adv_perfect_block():
+		return
+	_task_done = 4
+	await _flash("✓ 进阶技巧通过", GOOD, 1.8)
+	await _sleep(0.6)
+	await _finish(true)
+
+
+func _v3_adv_putback() -> bool:
+	var p: Player = own[2]
+	_bench_except(p)
+	_park_enemies()
+	_ball_stash()
+	_task_meta("站1 补扣", "第一板：跳起按 J")
+	_set_prompt("第一板：蓄力跳，高点按 J。")
+	await _sleep(0.6)
+	while _alive():
+		await _wait_attack_ready(p)
+		var r1: Dictionary = await _v3_attack_feed(p, -220.0, Vector2(-220.0, -250.0), 0, 720, false)
+		if not _alive():
+			return false
+		if r1["ok"] and int(r1["type"]) in [1, 2]:
+			break
+		if r1["kind"] == "dig":
+			await _flash("按 J 扣出去。", WARN, 1.2)
+		else:
+			await _flash("蓄力跳，高点按 J。", WARN, 1.2)
+		await _wait_attack_ready(p)
+		await _sleep(0.25)
+	await _flash("被拦回了！", WARN, 0.9)
+	await _sleep(0.25)
+	_task_meta("站1 补扣", "再扣：高点按 J")
+	_set_prompt("补扣：再跳，高点按 J。")
+	while _alive():
+		await _wait_attack_ready(p)
+		var r2: Dictionary = await _v3_attack_feed(p, -220.0, Vector2(-220.0, -250.0), 0, 720, true)
+		if not _alive():
+			return false
+		if r2["ok"] and int(r2["type"]) in [1, 2] and float(r2["x"]) > 0.0 and float(r2["x"]) <= 900.0:
+			await _flash("✓ 补扣成功", GOOD, 1.1)
+			return true
+		if r2["kind"] == "dig":
+			await _flash("用 J 或 U 扣。", WARN, 1.2)
+		elif r2["ok"]:
+			await _flash("出界，再收一点。", WARN, 1.3)
+		else:
+			await _flash("再跳，高点按 J。", WARN, 1.2)
+		await _wait_attack_ready(p)
+		await _sleep(0.25)
+	return false
+
+
+func _v3_adv_air_adjust() -> bool:
+	var setter: Player = own[0]
+	var attacker: Player = own[2]
+	_bench_except(setter)
+	_park_enemies()
+	_ball_stash()
+	_task_meta("站2 空摘调整攻", "先空摘")
+	_set_prompt("空摘：跳起，空中按 K。")
+	await _sleep(0.6)
+	var picked := false
+	while _alive() and not picked:
+		_park_enemies()
+		_bench_except(setter)
+		_soft_reset(setter)
+		_place(setter, -300.0, -20.0, true, false)
+		_activate(setter)
+		await _frames(3)
+		_clear_events()
+		_hold_ball(Vector2(-300.0, -330.0), 1, Game.teams[1])
+		_release_on_dig = true
+		var f := 0
+		while _alive() and f < 260 and events["dig"].is_empty():
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not events["dig"].is_empty():
+			var e = events["dig"][0]
+			print("[BetterTutorial] AIR_PICK py=", int(float(e.get("py", setter.global_position.y))))
+			if e["p"] == setter and int(e["type"]) == 0 and float(e.get("py", setter.global_position.y)) < -50.0:
+				picked = true
+				await _flash("✓ 空摘", GOOD, 0.9)
+			else:
+				await _flash("跳起来，空中按 K。", WARN, 1.3)
+		else:
+			await _flash("跳起，空中按 K。", WARN, 1.2)
+		if not picked:
+			await _sleep(0.25)
+	if not _alive():
+		return false
+	await _sleep(0.25)
+	_task_meta("站2 空摘调整攻", "再打：调整攻")
+	_set_prompt("调整攻：再跳，高点按 J。")
+	while _alive():
+		await _wait_attack_ready(attacker)
+		var r: Dictionary = await _v3_attack_feed(attacker, -200.0, Vector2(-200.0, -260.0), 2, 720, true)
+		if not _alive():
+			return false
+		if r["ok"] and int(r["type"]) in [1, 2] and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
+			await _flash("✓ 空摘调整攻成功", GOOD, 1.1)
+			return true
+		if r["kind"] == "dig":
+			await _flash("用 J 或 U 扣。", WARN, 1.2)
+		elif r["ok"]:
+			await _flash("出界，再收一点。", WARN, 1.3)
+		else:
+			await _flash("再跳，高点按 J。", WARN, 1.2)
+		await _wait_attack_ready(attacker)
+		await _sleep(0.25)
+	return false
+
+
+func _v3_adv_parry() -> bool:
+	var attacker: Player = own[2]
+	var shooter: Player = enemy[0]
+	_bench_except(attacker)
+	_park_enemies()
+	_task_meta("站3 高速弹反")
+	_set_prompt("高速球：蓄力跳，高点按 J。")
+	await _sleep(0.6)
+	while _alive():
+		await _wait_attack_ready(attacker)
+		_park_enemies()
+		_soft_reset(attacker)
+		_place(attacker, -360.0, -20.0, true, false)
+		_activate(attacker)
+		await _frames(4)
+		_clear_events()
+		_hold_ball(Vector2(-360.0, -250.0), 1, Game.teams[2], shooter)
+		ball.velocity = Vector2(-1700.0, -260.0)
+		ball.stop = false
+		ball.set_physics_process(false)
+		ball.update_target_pos()
+		_release_on_atk = true
+		print("[BetterTutorial] PARRY_BALL speed=", int(ball.speed), " frozen=", not ball.is_physics_processing())
+		var f := 0
+		var outcome := "miss"
+		while _alive() and f < 150:
+			if not events["atk"].is_empty():
+				var a = events["atk"][0]
+				if a["p"] == attacker and int(a["value"]) == 5000000:
+					outcome = "parry"
+				else:
+					outcome = "normal_atk"
+				break
+			if not events["dig"].is_empty():
+				outcome = "dig"
+				break
+			if not fall_history.is_empty():
+				outcome = "fall"
+				break
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if outcome == "parry":
+			await _flash("✓ 弹反成功", GOOD, 1.2)
+			return true
+		if outcome == "dig":
+			await _flash("用 J 顶回去，不用 K。", WARN, 1.4)
+		elif outcome == "normal_atk":
+			await _flash("太早了，等球进身前。", WARN, 1.4)
+		elif outcome == "fall":
+			await _flash("没碰到球，再试。", WARN, 1.2)
+		else:
+			await _flash("高点按 J 顶回去。", WARN, 1.2)
+		await _wait_attack_ready(attacker)
+		await _sleep(0.45)
+	return false
+
+
+func _v3_adv_perfect_block() -> bool:
+	var blocker: Player = own[1]
+	_bench_except(blocker)
+	_park_enemies()
+	_ball_stash()
+	_task_meta("站4 完美拦网", _v3_pb_meta())
+	_set_prompt(_v3_pb_prompt())
+	if _pb_mode == "blocked":
+		return false
+	await _sleep(0.6)
+	while _alive():
+		_park_enemies()
+		_soft_reset(blocker)
+		_place(blocker, -70.0, -20.0, true, true)
+		await _frames(5)
+		if not blocker.is_defend:
+			blocker.is_defend = true
+		_activate(blocker)
+		await _frames(3)
+		_clear_events()
+		_hold_ball(Vector2(-68.0, -286.0), 0, Game.teams[2], enemy[0])
+		var f := 0
+		var window_seen := false
+		var empty_done := false
+		var success := false
+		while _alive() and f < 900:
+			for w in events["window"]:
+				if w["p"] == blocker and bool(w["active"]):
+					window_seen = true
+			for rr in events["result"]:
+				if rr["p"] == blocker and bool(rr["success"]):
+					success = true
+			if success:
+				break
+			if window_seen and events["result"].is_empty() and not empty_done and f > 0 and not blocker.is_in_perfect_block_window():
+				empty_done = true
+				await _flash("开早了，等球到手臂前再开。", WARN, 1.5)
+			if not is_instance_valid(blocker) or not blocker.visible:
+				break
+			if is_instance_valid(ball) and not events["result"].is_empty():
+				break
+			if is_instance_valid(ball) and (ball.global_position.distance_to(Vector2(-68.0, -286.0)) > 160.0 or fall_history.size() > 0):
+				break
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if success:
+			await _flash("✓ 完美拦网", GOOD, 1.3)
+			return true
+		if events["result"].is_empty() and window_seen:
+			await _flash("等球到手臂前再开。", WARN, 1.5)
+		elif events["result"].is_empty():
+			if _pb_mode == "skill_only":
+				await _flash("再按技能键 R 开窗。", WARN, 1.4)
+			else:
+				await _flash("空中再按跳跃键开窗。", WARN, 1.4)
+		else:
+			await _flash("开晚了，提前一点点。", WARN, 1.4)
+		_ball_stash()
+		await _sleep(0.4)
+	return false
