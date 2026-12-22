@@ -1,11 +1,11 @@
 extends Node
-## BetterTutorial 0.3.0 shared tutorial runtime.
+## BetterTutorial 0.4.0 shared tutorial runtime.
 ## Three appended offline Stage cards: BasicOps_v3 / BasicSkills_v3 / Advanced_v3 (new IDs, old stars inert).
 
 const TITLES := {
-	"Tutor01_BasicOps_v3": {"no": "22", "name": "基础操作", "hint": "移动 / 发球 / 接传扣 / 普通拦网 / 规则"},
-	"Tutor02_BasicSkills_v3": {"no": "23", "name": "基础技巧", "hint": "落点 / 探头 / 二触攻 / 高球上冲 / 配合"},
-	"Tutor03_Advanced_v3": {"no": "24", "name": "进阶技巧", "hint": "补扣 / 空摘调整攻 / 弹反 / 完美拦网"},
+	"Tutor01_BasicOps_v4": {"no": "22", "name": "基础操作", "hint": "移动 / 发球回位 / 接传扣 / 普通拦网 / 规则"},
+	"Tutor02_BasicSkills_v4": {"no": "23", "name": "基础技巧", "hint": "落点 / 探头 / 二触攻 / 跳传背传 / 挑球假动作 / 高球上冲 / 配合"},
+	"Tutor03_Advanced_v4": {"no": "24", "name": "进阶技巧", "hint": "补扣 / 空摘调整攻 / 弹反 / 完美拦网"},
 }
 
 const GOLD := Color(1.0, 0.78, 0.24)
@@ -28,6 +28,7 @@ var title_label: Label
 var main_label: Label
 var meta_label: Label
 var feedback_label: Label
+var slow_label: Label
 var _fb_token := 0
 
 var events := {"dig": [], "atk": [], "jump": [], "dash": [], "window": [], "result": [], "defend": []}
@@ -46,6 +47,29 @@ var _done := false
 var _entered := false
 var _task_done := 0
 var _task_total := 0
+var _v4_cam_active := false
+var _v4_cam_prev_manual := false
+var _v4_cam_prev_zoom := Vector2.ONE
+var _v4_cam_prev_pos := Vector2.ZERO
+var _v4_cam_prev_manual_pos := Vector2.ZERO
+var _v4_cam_prev_manual_zoom := Vector2.ONE
+var _v4_cam_prev_process_input := true
+var _v4_cam_prev_parent: Node = null
+var _v4_cam_prev_current: Camera2D = null
+var _v4_slow_pref := 0.5
+var _v4_slow_target := 0.0
+var _v4_slow_station_active := false
+var _v4_slow_validation := false
+var _v4_slow_pref_loaded := false
+var _v4_slow_focus_paused := false
+var _bt_raw_prompt := ""
+var _bt_raw_meta := ""
+var _bt_raw_feedback := ""
+var _bt_sig := ""
+var _bt_last_device := "keyboard"
+var _bt_quiz_row: HBoxContainer = null
+var _bt_quiz_yes: Button = null
+var _bt_quiz_no: Button = null
 
 
 func run() -> void:
@@ -58,7 +82,8 @@ func run() -> void:
 	_build_hud()
 	_set_title()
 	_set_prompt("准备训练场。")
-	_set_meta("本地离线教学关（BetterTutorial 0.3.0）")
+	_set_meta("本地离线教学关（BetterTutorial 0.4.0）")
+	_v4_camera_begin()
 	await _sleep(0.25)
 	await _prepare_session()
 	if not is_instance_valid(self) or _done:
@@ -66,19 +91,270 @@ func run() -> void:
 	_entered = true
 	print("[BetterTutorial] ENTER level=", level_id, " version=", Game.version, " own=", own.size())
 	match level_id:
-		"Tutor01_BasicOps_v3":
-			await _v3_run_basic_ops()
-		"Tutor02_BasicSkills_v3":
-			await _v3_run_basic_skills()
-		"Tutor03_Advanced_v3":
-			await _v3_run_advanced()
+		"Tutor01_BasicOps_v4":
+			await _v4_run_basic_ops()
+		"Tutor02_BasicSkills_v4":
+			await _v4_run_basic_skills()
+		"Tutor03_Advanced_v4":
+			await _v4_run_advanced()
 		_:
 			await _finish(true)
 
 
 func _exit_tree() -> void:
+	_v4_camera_end()
 	_restore_flags()
 	_ui_layer_free()
+
+
+# ---------------------------------------------------------------------------
+# Tutorial camera (0.4.0): isolated fixed framing; parked players at +-5000
+# and the stashed ball would otherwise make the game's auto zoom collapse to
+# 0.05 on every station. Manual mode is restored on exit so other modes are
+# untouched.
+# ---------------------------------------------------------------------------
+
+func _v4_camera_target() -> Dictionary:
+	var vp := Vector2(1000.0, 625.0)
+	var v := get_viewport()
+	if v != null:
+		vp = v.get_visible_rect().size
+	# Frame the whole teaching area: server run-up at x~-1180, landing zone
+	# up to x~+900 and high balls down to y~-600. Wider windows (20:9, 2.21:1)
+	# show the same horizontal world span, using the extra width instead of
+	# shrinking the court into a strip.
+	var need_w := 2020.0
+	var need_h := 700.0
+	var cx := -245.0
+	var cy := -195.0
+	var z := minf(minf(vp.x / need_w, vp.y / need_h), 0.80)
+	z = clampf(z, 0.34, 0.80)
+	return {"pos": Vector2(cx, cy), "zoom": Vector2(z, z)}
+
+
+func _v4_camera_begin() -> void:
+	if OS.has_feature("dedicated_server"):
+		return
+	var cam = Game.camera
+	if cam == null or not is_instance_valid(cam):
+		return
+	_v4_cam_prev_manual = bool(cam.is_manual)
+	_v4_cam_prev_zoom = cam.zoom
+	_v4_cam_prev_pos = cam.global_position
+	_v4_cam_prev_manual_pos = cam.manual_target_position
+	_v4_cam_prev_manual_zoom = cam.manual_target_zoom
+	_v4_cam_prev_process_input = cam.is_processing_input()
+	_v4_cam_prev_parent = cam.get_parent()
+	_v4_cam_active = true
+	# load_defalut_level() builds a fresh BaseMap2/Camera while the old
+	# BaseMap/Camera can still be the viewport's active camera. Make our map's
+	# camera current first, otherwise the old camera keeps framing the scene.
+	_v4_cam_prev_current = get_viewport().get_camera_2d()
+	cam.is_manual = true
+	if cam.get_parent() != Game.map:
+		cam.reparent(Game.map, true)
+	cam.set_process(true)
+	# The tutorial consumes all gameplay input itself; disable free-camera hotkeys.
+	cam.set_process_input(false)
+	cam.make_current()
+	var t := _v4_camera_target()
+	# Camera2D manual mode lerps its LOCAL position; map node may be offset.
+	var local_pos: Vector2 = t["pos"] - (cam.get_parent() as Node2D).global_position
+	cam.manual_target_position = local_pos
+	cam.manual_target_zoom = t["zoom"]
+	cam.global_position = t["pos"]
+	cam.zoom = t["zoom"]
+	print("[BetterTutorial] CAMERA manual pos=", t["pos"], " zoom=", t["zoom"], " viewport=", get_viewport().get_visible_rect().size)
+
+
+func _v4_camera_end() -> void:
+	if not _v4_cam_active:
+		return
+	_v4_cam_active = false
+	var cam = Game.camera
+	if cam == null or not is_instance_valid(cam):
+		return
+	cam.is_manual = _v4_cam_prev_manual
+	cam.manual_target_position = _v4_cam_prev_manual_pos
+	cam.manual_target_zoom = _v4_cam_prev_manual_zoom
+	cam.zoom = _v4_cam_prev_zoom
+	if is_instance_valid(Game.map) and cam.get_parent() != Game.map and _v4_cam_prev_parent == Game.map:
+		cam.reparent(Game.map, true)
+	cam.global_position = _v4_cam_prev_pos
+	cam.set_process_input(_v4_cam_prev_process_input)
+	cam.reset_smoothing()
+	var cur := get_viewport().get_camera_2d() if is_inside_tree() else null
+	if cur == cam and is_instance_valid(_v4_cam_prev_current) and _v4_cam_prev_current.is_inside_tree():
+		_v4_cam_prev_current.make_current()
+
+
+# ---------------------------------------------------------------------------
+# Slow-motion teaching scaffold (0.4.0): only parry + perfect-block stations.
+# Uses the game's own Game.time_scale/Engine.time_scale pipeline (same one
+# Game.slowmo uses); physics, ball, charge, animations and windows all slow.
+# A slow success never passes the station: it unlocks the 1.0x validation.
+# Preference persisted in user://BetterTutorial_slowmo.json; F8 cycles
+# 0.5x -> 0.35x -> 1.0x(off) inside an eligible practice phase.
+# ---------------------------------------------------------------------------
+const V4_SLOW_PATH := "user://BetterTutorial_slowmo.json"
+const V4_SLOW_SPEEDS := [0.5, 0.35, 1.0]
+
+
+func _v4_slow_load() -> void:
+	if _v4_slow_pref_loaded:
+		return
+	_v4_slow_pref_loaded = true
+	_v4_slow_pref = 0.5
+	if FileAccess.file_exists(V4_SLOW_PATH):
+		var d = JSON.parse_string(FileAccess.get_file_as_string(V4_SLOW_PATH))
+		if d is Dictionary:
+			var v := float(d.get("speed", 0.5))
+			if v >= 0.9:
+				_v4_slow_pref = 1.0
+			elif v <= 0.4:
+				_v4_slow_pref = 0.35
+			else:
+				_v4_slow_pref = 0.5
+
+
+func _v4_slow_save() -> void:
+	var f := FileAccess.open(V4_SLOW_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify({"speed": _v4_slow_pref}))
+		f.close()
+
+
+func _v4_slow_set_engine(target: float) -> void:
+	_v4_slow_target = target
+	if target <= 0.0 or not is_instance_valid(Game):
+		return
+	if get_tree() != null and get_tree().paused:
+		return
+	if Game.is_stop:
+		return
+	Game.time_scale = target
+	print("[BetterTutorial] SLOW_ENGINE target=", target, " Game.time_scale=", Game.time_scale, " Engine.time_scale=", Engine.time_scale, " physics_ticks=", Engine.physics_ticks_per_second)
+
+
+func _v4_slow_refresh_label() -> void:
+	if not is_instance_valid(slow_label):
+		return
+	if not _v4_slow_station_active:
+		slow_label.text = ""
+		return
+	var touch: bool = str(_bt_env().get("platform", "pc")) == "mobile"
+	var suffix := "点此切换" if touch else "F8 切换"
+	var suffix_off := "点此慢动作" if touch else "F8 慢动作"
+	if _v4_slow_validation:
+		slow_label.text = "正常速度考核 1.0x"
+	elif _v4_slow_pref < 0.999:
+		slow_label.text = "慢动作 " + str(_v4_slow_pref) + "x ｜ " + suffix
+	else:
+		slow_label.text = "正常速度 1.0x ｜ " + suffix_off
+
+
+func _bt_on_slow_gui_input(event: InputEvent) -> void:
+	var press := false
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		press = true
+	elif event is InputEventScreenTouch and event.pressed:
+		press = true
+	if press and _v4_slow_station_active and not _v4_slow_validation:
+		_v4_slow_cycle()
+		get_viewport().set_input_as_handled()
+
+
+func _bt_on_quiz_button(answer: int) -> void:
+	if _v3_quiz_wait:
+		_v3_quiz_answer = answer
+		_v3_quiz_wait = false
+
+
+func _v4_slow_station_begin() -> void:
+	_v4_slow_load()
+	_v4_slow_station_active = true
+	_v4_slow_validation = _v4_slow_pref >= 0.999
+	_v4_slow_focus_paused = false
+	_v4_slow_set_engine(1.0 if _v4_slow_validation else _v4_slow_pref)
+	_v4_slow_refresh_label()
+
+
+func _v4_slow_to_validation() -> void:
+	_v4_slow_validation = true
+	_v4_slow_set_engine(1.0)
+	_v4_slow_refresh_label()
+	if _bt_raw_prompt.find("慢动作：") >= 0:
+		_set_prompt(_bt_raw_prompt.replace("慢动作：", "正常速度考核："))
+
+
+func _v4_slow_cycle() -> void:
+	var idx := 0
+	for i in V4_SLOW_SPEEDS.size():
+		if absf(_v4_slow_pref - float(V4_SLOW_SPEEDS[i])) < 0.01:
+			idx = i
+	idx = (idx + 1) % V4_SLOW_SPEEDS.size()
+	_v4_slow_pref = float(V4_SLOW_SPEEDS[idx])
+	_v4_slow_save()
+	_v4_slow_set_engine(1.0 if _v4_slow_pref >= 0.999 else _v4_slow_pref)
+	_v4_slow_refresh_label()
+	_flash(("慢动作 " + str(_v4_slow_pref) + "x") if _v4_slow_pref < 0.999 else "正常速度 1.0x", SOFT, 1.0)
+
+
+func _v4_slow_station_end() -> void:
+	_v4_slow_station_active = false
+	_v4_slow_validation = false
+	_v4_slow_target = 0.0
+	_v4_slow_focus_paused = false
+	if is_instance_valid(Game):
+		Game.time_scale = 1.0
+	_v4_slow_refresh_label()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		if _v4_slow_station_active and _v4_slow_target > 0.0 and _v4_slow_target < 0.999:
+			_v4_slow_focus_paused = true
+			_v4_slow_to_validation()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		_v4_slow_focus_paused = false
+
+
+func _process(_delta: float) -> void:
+	# Keep slow-motion timing authoritative, unless paused/stopped/focus-lost.
+	if _v4_slow_station_active and _v4_slow_target > 0.0 and _v4_slow_target < 0.999 and is_instance_valid(Game):
+		if get_tree().paused or Game.is_stop:
+			# pause / stop: abandon slow practice and come back at normal speed
+			_v4_slow_to_validation()
+	if _v4_slow_target > 0.0 and not _v4_slow_focus_paused and is_instance_valid(Game):
+		if not get_tree().paused and not Game.is_stop:
+			if absf(Game.time_scale - _v4_slow_target) > 0.015:
+				Game.time_scale = _v4_slow_target
+	# Platform / control-mode changes mid-station re-render the HUD and title.
+	var sig_now := str(_bt_env().get("sig", ""))
+	if sig_now != _bt_sig:
+		_bt_sig = sig_now
+		_set_title()
+		if is_instance_valid(main_label):
+			main_label.text = _bt_render(_bt_raw_prompt)
+		if is_instance_valid(meta_label):
+			meta_label.text = _bt_render(_bt_raw_meta)
+		if is_instance_valid(feedback_label):
+			feedback_label.text = _bt_render(_bt_raw_feedback)
+		_v4_slow_refresh_label()
+	if not _v4_cam_active:
+		return
+	var cam = Game.camera
+	if cam == null or not is_instance_valid(cam):
+		return
+	if not bool(cam.is_manual):
+		cam.is_manual = true
+	var t := _v4_camera_target()
+	var par = cam.get_parent()
+	var local_pos: Vector2 = t["pos"]
+	if par is Node2D:
+		local_pos = t["pos"] - par.global_position
+	cam.manual_target_position = local_pos
+	cam.manual_target_zoom = t["zoom"]
 
 
 # ---------------------------------------------------------------------------
@@ -164,6 +440,34 @@ func _build_hud() -> void:
 	feedback_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(feedback_label)
 	feedback_label.text = ""
+	slow_label = Label.new()
+	slow_label.name = "CoachSlow"
+	slow_label.add_theme_font_size_override("font_size", 14)
+	slow_label.add_theme_color_override("font_color", GOLD)
+	slow_label.custom_minimum_size = Vector2(840, 0)
+	slow_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	slow_label.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	slow_label.text = ""
+	vb.add_child(slow_label)
+	slow_label.gui_input.connect(_bt_on_slow_gui_input)
+	_bt_quiz_row = HBoxContainer.new()
+	_bt_quiz_row.name = "CoachQuizRow"
+	_bt_quiz_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_bt_quiz_row.add_theme_constant_override("separation", 24)
+	_bt_quiz_row.visible = false
+	vb.add_child(_bt_quiz_row)
+	_bt_quiz_yes = Button.new()
+	_bt_quiz_yes.name = "CoachQuizYes"
+	_bt_quiz_yes.text = "对"
+	_bt_quiz_yes.custom_minimum_size = Vector2(150, 46)
+	_bt_quiz_yes.pressed.connect(_bt_on_quiz_button.bind(1))
+	_bt_quiz_row.add_child(_bt_quiz_yes)
+	_bt_quiz_no = Button.new()
+	_bt_quiz_no.name = "CoachQuizNo"
+	_bt_quiz_no.text = "错"
+	_bt_quiz_no.custom_minimum_size = Vector2(150, 46)
+	_bt_quiz_no.pressed.connect(_bt_on_quiz_button.bind(2))
+	_bt_quiz_row.add_child(_bt_quiz_no)
 
 
 func _ui_layer_free() -> void:
@@ -176,21 +480,27 @@ func _ui_layer_free() -> void:
 	main_label = null
 	meta_label = null
 	feedback_label = null
+	slow_label = null
+	_bt_quiz_row = null
+	_bt_quiz_yes = null
+	_bt_quiz_no = null
 
 
 func _set_title() -> void:
 	if is_instance_valid(title_label):
-		title_label.text = "三关教学营 ｜ %s %s ｜ 本地离线中文教学" % [info.get("no", "?"), info.get("name", "")]
+		title_label.text = "三关教学营 ｜ %s %s ｜ %s" % [info.get("no", "?"), info.get("name", ""), _bt_mode_badge()]
 
 
 func _set_prompt(text: String) -> void:
+	_bt_raw_prompt = text
 	if is_instance_valid(main_label):
-		main_label.text = text
+		main_label.text = _bt_render(text)
 
 
 func _set_meta(text: String) -> void:
+	_bt_raw_meta = text
 	if is_instance_valid(meta_label):
-		meta_label.text = text
+		meta_label.text = _bt_render(text)
 
 
 func _flash(msg: String, color: Color = GOOD, dur: float = 1.8) -> void:
@@ -198,16 +508,19 @@ func _flash(msg: String, color: Color = GOOD, dur: float = 1.8) -> void:
 		return
 	_fb_token += 1
 	var token := _fb_token
+	_bt_raw_feedback = msg
 	feedback_label.add_theme_color_override("font_color", color)
-	feedback_label.text = msg
+	feedback_label.text = _bt_render(msg)
 	await _sleep(dur)
 	if token == _fb_token and is_instance_valid(feedback_label):
+		_bt_raw_feedback = ""
 		feedback_label.text = ""
 
 
 func _clear_feedback() -> void:
 	_fb_token += 1
 	if is_instance_valid(feedback_label):
+		_bt_raw_feedback = ""
 		feedback_label.text = ""
 
 
@@ -294,6 +607,10 @@ func _restore_flags() -> void:
 	if is_instance_valid(Game):
 		Game.skip_fall_delay = _prev_skip
 		Game.time_scale = 1.0
+	_v4_slow_target = 0.0
+	_v4_slow_station_active = false
+	_v4_slow_validation = false
+	_v4_slow_focus_paused = false
 	if is_instance_valid(RoundManager):
 		RoundManager.can_score_change = _prev_score_change
 		RoundManager.static_team = null
@@ -359,12 +676,12 @@ func _on_defend(value: bool, p: Player) -> void:
 
 
 func _on_pb_window(active: bool, p: Player) -> void:
-	print("[BetterTutorial] EV pb_window=", active, " p=", p.player_name)
+	print("[BetterTutorial] EV pb_window=", active, " p=", p.player_name, " pf=", Engine.get_physics_frames(), " t_ms=", Time.get_ticks_msec(), " Engine.ts=", Engine.time_scale)
 	events["window"].append({"p": p, "active": active})
 
 
 func _on_pb_result(success: bool, p: Player) -> void:
-	print("[BetterTutorial] EV pb_result=", success, " p=", p.player_name)
+	print("[BetterTutorial] EV pb_result=", success, " p=", p.player_name, " pf=", Engine.get_physics_frames(), " t_ms=", Time.get_ticks_msec(), " Engine.ts=", Engine.time_scale)
 	events["result"].append({"p": p, "success": success})
 
 
@@ -468,6 +785,11 @@ func _place(p: Player, x: float, y: float = -20.0, visible: bool = true, defendi
 	p.velocity = Vector2.ZERO
 	p.move_dir = 0
 	p.is_defend = defending
+	# Tutorial rig teleports players after parking them far outside the court;
+	# Area2D overlap flags can lag behind a teleport. Every x used here is a
+	# valid in-court teaching position, so arm the native dig/attack flag.
+	if visible and x > -1000.0 and x < 1000.0:
+		p.is_in_atk_area = true
 
 
 func _park_enemies() -> void:
@@ -868,7 +1190,7 @@ func _run_basic_skills() -> void:
 # ---------------------------------------------------------------------------
 
 func _attack_attempt(p: Player, x: float, above: float = 230.0, max_wait_attack: int = 720, ball_dx: float = 0.0) -> Dictionary:
-	var res := {"ok": false, "kind": "idle", "type": -1, "x": 0.0, "value": 0}
+	var res := {"ok": false, "kind": "idle", "type": -1, "x": 0.0, "value": 0, "is_custom": false}
 	if not _alive():
 		return res
 	await _wait_attack_ready(p)
@@ -898,6 +1220,7 @@ func _attack_attempt(p: Player, x: float, above: float = 230.0, max_wait_attack:
 	res["kind"] = "atk"
 	res["type"] = int(a["type"])
 	res["value"] = int(a["value"])
+	res["is_custom"] = bool(a.get("is_custom", false))
 	var g := 0
 	while _alive() and g < 480 and fall_history.is_empty():
 		g += 1
@@ -1905,12 +2228,20 @@ var _v3_quiz_answer := 0
 
 
 func _input(event: InputEvent) -> void:
-	if not _v3_quiz_wait:
-		return
+	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		_bt_last_device = "gamepad"
+	elif event is InputEventKey or event is InputEventMouseButton or event is InputEventMouseMotion or event is InputEventScreenTouch or event is InputEventScreenDrag:
+		_bt_last_device = "keyboard"
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kc: int = int(event.physical_keycode)
 		if kc == 0:
 			kc = int(event.keycode)
+		if kc == KEY_F8 and _v4_slow_station_active and not _v4_slow_validation:
+			_v4_slow_cycle()
+			get_viewport().set_input_as_handled()
+			return
+		if not _v3_quiz_wait:
+			return
 		if kc == KEY_1:
 			_v3_quiz_answer = 1
 			_v3_quiz_wait = false
@@ -1921,7 +2252,7 @@ func _input(event: InputEvent) -> void:
 
 # ---- shared v3 helpers ----
 func _v3_attack_feed(p: Player, x: float, ball_pos: Vector2, hit_times: int, max_wait: int = 720, check_land: bool = true) -> Dictionary:
-	var res := {"ok": false, "kind": "idle", "type": -1, "x": 0.0, "value": 0}
+	var res := {"ok": false, "kind": "idle", "type": -1, "x": 0.0, "value": 0, "is_custom": false}
 	if not _alive():
 		return res
 	await _wait_attack_ready(p)
@@ -1951,6 +2282,7 @@ func _v3_attack_feed(p: Player, x: float, ball_pos: Vector2, hit_times: int, max
 	res["kind"] = "atk"
 	res["type"] = int(a["type"])
 	res["value"] = int(a["value"])
+	res["is_custom"] = bool(a.get("is_custom", false))
 	if not check_land:
 		res["ok"] = true
 		print("[BetterTutorial] SHOT type=", int(res["type"]), " no_land_check value=", int(res["value"]))
@@ -2387,7 +2719,7 @@ func _v3_basic_three_touch() -> bool:
 			return false
 		if not events["atk"].is_empty():
 			var a = events["atk"][0]
-			if a["p"] == p2 and int(a["type"]) == 1:
+			if a["p"] == p2 and (int(a["type"]) == 1 or bool(a.get("is_custom", false))):
 				hit = true
 				ball.stop = false
 			elif a["p"] == p2 and int(a["type"]) == 2:
@@ -2428,6 +2760,8 @@ func _v3_basic_rules() -> bool:
 		{"q": "发球后要回位防守。", "a": 1, "fix": "发完球回位防守。"},
 	]
 	_task_meta("站7 规则四问")
+	if is_instance_valid(_bt_quiz_row):
+		_bt_quiz_row.visible = true
 	for i in qs.size():
 		var qi = qs[i]
 		_set_prompt(str(qi["q"]))
@@ -2449,6 +2783,8 @@ func _v3_basic_rules() -> bool:
 		if not _alive():
 			return false
 		await _sleep(0.2)
+	if is_instance_valid(_bt_quiz_row):
+		_bt_quiz_row.visible = false
 	return _alive()
 
 
@@ -2518,12 +2854,12 @@ func _v3_skill_attack_lines() -> bool:
 		var r: Dictionary = await _attack_attempt(p, -250.0, 230.0)
 		if not _alive():
 			return false
-		if r["ok"] and int(r["type"]) == 1 and float(r["x"]) >= 450.0 and float(r["x"]) <= 900.0:
+		if r["ok"] and (int(r["type"]) == 1 or bool(r.get("is_custom", false))) and float(r["x"]) >= 450.0 and float(r["x"]) <= 900.0:
 			done = true
 			await _flash("✓ 落点深区", GOOD, 1.0)
 		elif r["kind"] == "dig":
 			await _flash("按 J 平扣。", WARN, 1.2)
-		elif r["ok"] and int(r["type"]) == 1 and float(r["x"]) > 0.0 and float(r["x"]) < 450.0:
+		elif r["ok"] and (int(r["type"]) == 1 or bool(r.get("is_custom", false))) and float(r["x"]) > 0.0 and float(r["x"]) < 450.0:
 			await _flash("太浅，再打深一点。", WARN, 1.4)
 		elif r["ok"]:
 			await _flash("出界，再收一点。", WARN, 1.4)
@@ -2541,12 +2877,12 @@ func _v3_skill_attack_lines() -> bool:
 		var r: Dictionary = await _attack_attempt(p, -100.0, 250.0, 720, 70.0)
 		if not _alive():
 			return false
-		if r["ok"] and int(r["type"]) == 2 and float(r["x"]) > 0.0 and float(r["x"]) < 600.0:
+		if r["ok"] and (int(r["type"]) == 2 or bool(r.get("is_custom", false))) and float(r["x"]) > 0.0 and float(r["x"]) > 0.0 and float(r["x"]) < 600.0:
 			done = true
 			await _flash("✓ 压前成功", GOOD, 1.0)
 		elif r["kind"] == "dig":
 			await _flash("按 U 钉地板。", WARN, 1.2)
-		elif r["ok"] and int(r["type"]) == 2 and float(r["x"]) > 0.0 and float(r["x"]) >= 600.0:
+		elif r["ok"] and (int(r["type"]) == 2 or bool(r.get("is_custom", false))) and float(r["x"]) > 0.0 and float(r["x"]) >= 600.0:
 			await _flash("偏深，再压前一点。", WARN, 1.4)
 		elif r["ok"]:
 			await _flash("出界，再压前一点。", WARN, 1.4)
@@ -2568,7 +2904,7 @@ func _v3_skill_probe() -> bool:
 		var r: Dictionary = await _v3_attack_feed(p, -200.0, Vector2(-200.0, -255.0), 0, 720, true)
 		if not _alive():
 			return false
-		if r["ok"] and int(r["type"]) in [1, 2] and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
+		if r["ok"] and (int(r["type"]) in [1, 2] or bool(r.get("is_custom", false))) and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
 			await _flash("✓ 探头成功", GOOD, 1.1)
 			return true
 		if r["kind"] == "dig":
@@ -2592,7 +2928,7 @@ func _v3_skill_second_attack() -> bool:
 		var r: Dictionary = await _v3_attack_feed(p, -260.0, Vector2(-260.0, -250.0), 1, 720, true)
 		if not _alive():
 			return false
-		if r["ok"] and int(r["type"]) in [1, 2] and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
+		if r["ok"] and (int(r["type"]) in [1, 2] or bool(r.get("is_custom", false))) and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
 			await _flash("✓ 二触攻成功", GOOD, 1.1)
 			return true
 		if r["kind"] == "dig":
@@ -2616,7 +2952,7 @@ func _v3_skill_high_ball_updash() -> bool:
 		var r: Dictionary = await _v3_attack_feed(p, -250.0, Vector2(-250.0, -380.0), 2, 720, true)
 		if not _alive():
 			return false
-		if r["ok"] and int(r["type"]) in [1, 2] and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
+		if r["ok"] and (int(r["type"]) in [1, 2] or bool(r.get("is_custom", false))) and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
 			await _flash("✓ 高球扣过", GOOD, 1.1)
 			return true
 		if r["kind"] == "dig":
@@ -2747,7 +3083,7 @@ func _v3_adv_putback() -> bool:
 		var r1: Dictionary = await _v3_attack_feed(p, -220.0, Vector2(-220.0, -250.0), 0, 720, false)
 		if not _alive():
 			return false
-		if r1["ok"] and int(r1["type"]) in [1, 2]:
+		if r1["ok"] and (int(r1["type"]) in [1, 2] or bool(r1.get("is_custom", false))):
 			break
 		if r1["kind"] == "dig":
 			await _flash("按 J 扣出去。", WARN, 1.2)
@@ -2764,7 +3100,7 @@ func _v3_adv_putback() -> bool:
 		var r2: Dictionary = await _v3_attack_feed(p, -220.0, Vector2(-220.0, -250.0), 0, 720, true)
 		if not _alive():
 			return false
-		if r2["ok"] and int(r2["type"]) in [1, 2] and float(r2["x"]) > 0.0 and float(r2["x"]) <= 900.0:
+		if r2["ok"] and (int(r2["type"]) in [1, 2] or bool(r2.get("is_custom", false))) and float(r2["x"]) > 0.0 and float(r2["x"]) <= 900.0:
 			await _flash("✓ 补扣成功", GOOD, 1.1)
 			return true
 		if r2["kind"] == "dig":
@@ -2826,7 +3162,7 @@ func _v3_adv_air_adjust() -> bool:
 		var r: Dictionary = await _v3_attack_feed(attacker, -200.0, Vector2(-200.0, -260.0), 2, 720, true)
 		if not _alive():
 			return false
-		if r["ok"] and int(r["type"]) in [1, 2] and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
+		if r["ok"] and (int(r["type"]) in [1, 2] or bool(r.get("is_custom", false))) and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
 			await _flash("✓ 空摘调整攻成功", GOOD, 1.1)
 			return true
 		if r["kind"] == "dig":
@@ -2845,8 +3181,12 @@ func _v3_adv_parry() -> bool:
 	var shooter: Player = enemy[0]
 	_bench_except(attacker)
 	_park_enemies()
+	_v4_slow_station_begin()
 	_task_meta("站3 高速弹反")
-	_set_prompt("高速球：蓄力跳，高点按 J。")
+	if _v4_slow_validation:
+		_set_prompt("正常速度考核：蓄力跳，高点按 J。")
+	else:
+		_set_prompt("慢动作：看准来球，高点按 J。")
 	await _sleep(0.6)
 	while _alive():
 		await _wait_attack_ready(attacker)
@@ -2864,8 +3204,10 @@ func _v3_adv_parry() -> bool:
 		_release_on_atk = true
 		print("[BetterTutorial] PARRY_BALL speed=", int(ball.speed), " frozen=", not ball.is_physics_processing())
 		var f := 0
+		# Patience budget scales with slow motion; judging still uses native window.
+		var patience := int(round(180.0 / maxf(_v4_slow_target, 0.2)))
 		var outcome := "miss"
-		while _alive() and f < 150:
+		while _alive() and f < patience:
 			if not events["atk"].is_empty():
 				var a = events["atk"][0]
 				if a["p"] == attacker and int(a["value"]) == 5000000:
@@ -2884,8 +3226,15 @@ func _v3_adv_parry() -> bool:
 		if not _alive():
 			return false
 		if outcome == "parry":
-			await _flash("✓ 弹反成功", GOOD, 1.2)
-			return true
+			if _v4_slow_target >= 0.999:
+				await _flash("✓ 弹反成功（正常速度）", GOOD, 1.2)
+				_v4_slow_station_end()
+				return true
+			_v4_slow_to_validation()
+			await _flash("✓ 慢动作通过：进入正常速度考核", GOOD, 1.1)
+			_set_prompt("正常速度考核：蓄力跳，高点按 J。")
+			await _sleep(0.35)
+			continue
 		if outcome == "dig":
 			await _flash("用 J 顶回去，不用 K。", WARN, 1.4)
 		elif outcome == "normal_atk":
@@ -2899,6 +3248,16 @@ func _v3_adv_parry() -> bool:
 	return false
 
 
+func _v4_pb_normal_prompt() -> String:
+	match _pb_mode:
+		"skill_only":
+			return "正常速度考核：蓄力跳，空中按技能键 R。"
+		"both":
+			return "正常速度考核：蓄力跳，空中按跳跃键或 R。"
+		_:
+			return "正常速度考核：蓄力跳，空中再按跳跃键。"
+
+
 func _v3_adv_perfect_block() -> bool:
 	var blocker: Player = own[1]
 	_bench_except(blocker)
@@ -2908,6 +3267,14 @@ func _v3_adv_perfect_block() -> bool:
 	_set_prompt(_v3_pb_prompt())
 	if _pb_mode == "blocked":
 		return false
+	_v4_slow_load()
+	_v4_slow_station_active = true
+	_v4_slow_validation = _v4_slow_pref >= 0.999
+	_v4_slow_focus_paused = false
+	_v4_slow_set_engine(1.0 if _v4_slow_validation else _v4_slow_pref)
+	_v4_slow_refresh_label()
+	if _v4_slow_validation:
+		_set_prompt(_v4_pb_normal_prompt())
 	await _sleep(0.6)
 	while _alive():
 		_park_enemies()
@@ -2947,8 +3314,16 @@ func _v3_adv_perfect_block() -> bool:
 		if not _alive():
 			return false
 		if success:
-			await _flash("✓ 完美拦网", GOOD, 1.3)
-			return true
+			if _v4_slow_target >= 0.999:
+				await _flash("✓ 完美拦网（正常速度）", GOOD, 1.3)
+				_v4_slow_station_end()
+				return true
+			_v4_slow_to_validation()
+			await _flash("✓ 慢动作通过：进入正常速度考核", GOOD, 1.1)
+			_set_prompt(_v4_pb_normal_prompt())
+			_ball_stash()
+			await _sleep(0.4)
+			continue
 		if events["result"].is_empty() and window_seen:
 			await _flash("等球到手臂前再开。", WARN, 1.5)
 		elif events["result"].is_empty():
@@ -2961,3 +3336,950 @@ func _v3_adv_perfect_block() -> bool:
 		_ball_stash()
 		await _sleep(0.4)
 	return false
+
+
+# ===========================================================================
+# 0.4.0 完整技巧补齐：新关卡 ID _v4；每关站点进度持久化（user:// mod 私有文件）
+# 22 发球后真实回位 + 两次发球；23 跳传/背传/挑球/假动作平快传/配合三球/低球调整；
+# 24 补扣明确脚本喂回、空摘改为真实第一触来球(对方)+第二触调整攻。
+# 游戏内仍只显示短断言/动作指令。
+# ===========================================================================
+
+const V4_PROGRESS_PATH := "user://BetterTutorial_progress.json"
+const V4_SERVE_REQUIRED := 2
+
+
+func _v4_progress_read() -> Dictionary:
+	if not FileAccess.file_exists(V4_PROGRESS_PATH):
+		return {}
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(V4_PROGRESS_PATH))
+	if parsed is Dictionary:
+		return parsed
+	return {}
+
+
+func _v4_progress_get(lid: String, count: int) -> int:
+	var d := _v4_progress_read()
+	return clampi(int(d.get(lid, 0)), 0, count)
+
+
+func _v4_progress_set(lid: String, done: int) -> void:
+	var d := _v4_progress_read()
+	if done <= 0:
+		d.erase(lid)
+	else:
+		d[lid] = done
+	var f := FileAccess.open(V4_PROGRESS_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(d))
+		f.close()
+
+
+func _v4_progress_clear(lid: String) -> void:
+	_v4_progress_set(lid, 0)
+
+
+func _v4_common_start(total: int, intro_text: String, meta_text: String) -> int:
+	_task_total = total
+	_park_enemies()
+	_ball_stash()
+	var start := _v4_progress_get(level_id, total)
+	_task_done = start
+	if start > 0 and start < total:
+		_set_prompt("继续上次进度。")
+		_set_meta("进度 %d/%d ｜ %s ｜ 继续" % [start, total, meta_text])
+	else:
+		_set_prompt(intro_text)
+		_set_meta("进度 %d/%d ｜ %s" % [start, total, meta_text])
+	await _sleep(1.0)
+	return start
+
+
+func _v4_common_finish(station_idx: int, done_text: String) -> void:
+	_v4_slow_station_end()
+	_task_done = station_idx + 1
+	_v4_progress_set(level_id, station_idx + 1)
+	await _flash("✓ 站%d 通过" % (station_idx + 1), GOOD, 0.9)
+	await _sleep(0.25)
+
+
+func _v4_common_pass(pass_text: String) -> void:
+	await _flash(pass_text, GOOD, 1.8)
+	await _sleep(0.6)
+	_v4_progress_clear(level_id)
+	await _finish(true)
+
+
+# ------------------------- 22 基础操作 v4（7 站；站3 两次发球+回位） -------------------------
+func _v4_run_basic_ops() -> void:
+	var start := await _v4_common_start(7, "七站全过，才算通关。", "22 基础操作")
+	if not _alive():
+		return
+	for i in range(start, 7):
+		var ok := false
+		match i:
+			0:
+				ok = await _v3_basic_move_dash()
+			1:
+				ok = await _v3_basic_jump_updash()
+			2:
+				ok = await _v4_basic_serve_return()
+			3:
+				ok = await _v3_basic_receive_set()
+			4:
+				ok = await _v3_basic_normal_block()
+			5:
+				ok = await _v3_basic_three_touch()
+			6:
+				ok = await _v3_basic_rules()
+		if not _alive() or not ok:
+			return
+		await _v4_common_finish(i, "")
+	await _v4_common_pass("✓ 基础操作通过")
+
+
+func _v4_basic_serve_return() -> bool:
+	var p: Player = own[0]
+	_bench_except(p)
+	_park_enemies()
+	_ball_stash()
+	_task_meta("站3 发球与回位", "成功 0/%d" % V4_SERVE_REQUIRED)
+	_set_prompt("发球：K 抛球 → 蓄力跳 → D 追球 → J。")
+	await _sleep(0.8)
+	var valid := 0
+	var attempts := 0
+	while _alive() and valid < V4_SERVE_REQUIRED:
+		attempts += 1
+		_clear_events()
+		_setup_real_serve(p)
+		_set_prompt("发球：K 抛球 → 蓄力跳 → D 追球 → J。")
+		_set_meta("进度 3/7 ｜ 站3 发球与回位 ｜ 已成功 %d/%d ｜ 第 %d 次发球" % [valid, V4_SERVE_REQUIRED, attempts])
+		var f := 0
+		var hit_x := -99999.0
+		var returned := false
+		var got_fall := false
+		var fx := 0.0
+		var warned := false
+		while _alive() and f < 60 * 20:
+			f += 1
+			if hit_x < -90000.0 and not events["atk"].is_empty():
+				hit_x = p.global_position.x
+				_set_prompt("发完回位：按住 A 后退。")
+			if hit_x > -90000.0 and p.global_position.x < hit_x - 55.0:
+				returned = true
+			if not warned and f > 260 and events["jump"].is_empty() and events["atk"].is_empty():
+				warned = true
+				await _flash("先按 K 抛球。", SOFT, 1.6)
+			if not fall_history.is_empty():
+				got_fall = true
+				fx = float(fall_history[0]["x"])
+				break
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		print("[BetterTutorial] SERVE_RETURN x=", int(round(fx)), " returned=", returned, " hit_x=", int(round(hit_x)), " p_x=", int(round(p.global_position.x)), " valid=", valid)
+		if not got_fall:
+			await _flash("重发一次。", WARN, 1.3)
+			continue
+		if not (fx > 0.0 and fx <= 900.0):
+			if fx > 900.0:
+				await _flash("出界，重发。", WARN, 1.3)
+			else:
+				await _flash("下网，重发。", WARN, 1.3)
+			await _sleep(0.3)
+			continue
+		if not returned:
+			await _flash("发完回位：按住 A 后退。", WARN, 1.6)
+			await _sleep(0.35)
+			continue
+		valid += 1
+		_task_meta("站3 发球与回位", "成功 %d/%d" % [valid, V4_SERVE_REQUIRED])
+		await _flash("✓ 发球回位 %d/%d" % [valid, V4_SERVE_REQUIRED], GOOD, 1.25)
+		await _sleep(0.35)
+	return _alive()
+
+
+# ------------------------- 23 基础技巧 v4（10 站） -------------------------
+func _v4_run_basic_skills() -> void:
+	var total := 10
+	var start := await _v4_common_start(total, "十站全过，才算通关。", "23 基础技巧")
+	if not _alive():
+		return
+	for i in range(start, total):
+		var ok := false
+		match i:
+			0:
+				ok = await _v3_skill_serve_placement()
+			1:
+				ok = await _v3_skill_attack_lines()
+			2:
+				ok = await _v3_skill_probe()
+			3:
+				ok = await _v3_skill_second_attack()
+			4:
+				ok = await _v3_skill_high_ball_updash()
+			5:
+				ok = await _v4_skill_jump_set()
+			6:
+				ok = await _v4_skill_back_set()
+			7:
+				ok = await _v4_skill_lob()
+			8:
+				ok = await _v4_skill_fake_pass()
+			9:
+				ok = await _v4_skill_coop_multi()
+		if not _alive() or not ok:
+			return
+		await _v4_common_finish(i, "")
+	await _v4_common_pass("✓ 基础技巧通过")
+
+
+func _v4_skill_jump_set() -> bool:
+	var p: Player = own[0]
+	_bench_except(p)
+	_task_meta("站6 跳传")
+	_set_prompt("跳传：跳起，空中按 K。")
+	while _alive():
+		_park_enemies()
+		_bench_except(p)
+		_soft_reset(p)
+		_place(p, -300.0, -20.0, true, false)
+		_activate(p)
+		await _frames(3)
+		_clear_events()
+		_hold_ball(Vector2(-300.0, -295.0), 1, Game.teams[1])
+		_release_on_dig = true
+		var f := 0
+		while _alive() and f < 720 and events["dig"].is_empty():
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not events["dig"].is_empty():
+			var e = events["dig"][0]
+			if e["p"] == p and int(e["type"]) == 0 and float(e.get("py", -20.0)) < -50.0:
+				await _flash("✓ 跳传成功", GOOD, 1.1)
+				return true
+			await _flash("跳起，空中按 K。", WARN, 1.3)
+		else:
+			await _flash("跳起，空中按 K。", WARN, 1.2)
+		await _sleep(0.25)
+	return false
+
+
+func _v4_skill_back_set() -> bool:
+	var p: Player = own[0]
+	var env := _bt_env()
+	_bench_except(p)
+	_task_meta("站7 背传")
+	_set_prompt("背传：按住 Ctrl，再按 K。")
+	while _alive():
+		_park_enemies()
+		_bench_except(p)
+		_soft_reset(p)
+		_place(p, -300.0, -20.0, true, false)
+		_activate(p)
+		await _frames(3)
+		_clear_events()
+		var bstart := Vector2(-270.0, -130.0)
+		_hold_ball(bstart, 1, Game.teams[1])
+		_release_on_dig = true
+		var f := 0
+		while _alive() and f < 720 and events["dig"].is_empty():
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not events["dig"].is_empty():
+			var e = events["dig"][0]
+			if env["control"] == "button":
+				if e["p"] == p and int(e["type"]) == 1:
+					await _flash("✓ 背传成功", GOOD, 1.1)
+					return true
+				await _flash("点轮盘快传键。", WARN, 1.3)
+			elif e["p"] == p and int(e["type"]) == 0 and bool(e["is_cancel"]):
+				for k in 36:
+					await get_tree().process_frame
+				var dx: float = ball.global_position.x - bstart.x
+				print("[BetterTutorial] BACK_SET dx=", int(round(dx)), " vx=", int(ball.velocity.x))
+				if dx < -8.0:
+					await _flash("✓ 背传成功", GOOD, 1.1)
+					return true
+				await _flash("按住 Ctrl 再按 K。", WARN, 1.3)
+			else:
+				await _flash("按住 Ctrl，再按 K。", WARN, 1.3)
+		else:
+			await _flash("按住 Ctrl，再按 K。", WARN, 1.2)
+		await _sleep(0.25)
+	return false
+
+
+func _v4_skill_lob() -> bool:
+	var p: Player = own[2]
+	var env := _bt_env()
+	_bench_except(p)
+	_task_meta("站8 挑球")
+	_set_prompt("挑球：按住 Ctrl，再按 U。")
+	while _alive():
+		await _wait_attack_ready(p)
+		_park_enemies()
+		_bench_except(p)
+		_soft_reset(p)
+		_place(p, -220.0, -20.0, true, false)
+		_activate(p)
+		await _frames(4)
+		_clear_events()
+		_hold_ball(Vector2(-220.0, -250.0), 2, Game.teams[1])
+		_release_on_atk = true
+		var f := 0
+		while _alive() and f < 360 and events["atk"].is_empty() and events["dig"].is_empty():
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not events["atk"].is_empty():
+			var a = events["atk"][0]
+			if a["p"] == p and int(a["type"]) == 4:
+				var sy: float = ball.global_position.y
+				var min_y := sy
+				for k in 100:
+					await get_tree().process_frame
+					min_y = minf(min_y, ball.global_position.y)
+				var rise: float = sy - min_y
+				print("[BetterTutorial] LOB type=", int(a["type"]), " rise=", int(round(rise)), " x=", int(round(ball.global_position.x)))
+				if rise > 100.0:
+					await _flash("✓ 挑球成功", GOOD, 1.1)
+					return true
+				await _flash("按住 Ctrl 再按 U。", WARN, 1.3)
+			else:
+				await _flash("挑球：按住 Ctrl，再按 U。", WARN, 1.4)
+		elif not events["dig"].is_empty():
+			var dg = events["dig"][0]
+			if env["control"] == "button" and env["aim"] == "free" and dg["p"] == p and int(dg["type"]) == 2:
+				await _flash("✓ 挑球成功", GOOD, 1.1)
+				return true
+			await _flash("用 U 挑球，不用垫球键。", WARN, 1.4)
+		else:
+			await _flash("跳起高点，按住 Ctrl 按 U。", WARN, 1.3)
+		await _wait_attack_ready(p)
+		await _sleep(0.25)
+	return false
+
+
+func _v4_skill_fake_pass() -> bool:
+	var p: Player = own[2]
+	var env := _bt_env()
+	_bench_except(p)
+	_task_meta("站9 假动作·平快传")
+	_set_prompt("假动作：按住 Ctrl，再按 J。")
+	while _alive():
+		await _wait_attack_ready(p)
+		_park_enemies()
+		_bench_except(p)
+		_soft_reset(p)
+		_place(p, -240.0, -20.0, true, false)
+		_activate(p)
+		await _frames(4)
+		_clear_events()
+		_hold_ball(Vector2(-240.0, -250.0), 2, Game.teams[1])
+		_release_on_atk = true
+		var f := 0
+		while _alive() and f < 360 and events["atk"].is_empty() and events["dig"].is_empty():
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not events["atk"].is_empty():
+			var a = events["atk"][0]
+			if a["p"] == p and int(a["type"]) == 3:
+				var sx: float = ball.global_position.x
+				var max_vx := 0.0
+				for k in 40:
+					await get_tree().process_frame
+					max_vx = maxf(max_vx, ball.velocity.x)
+				var diff: float = ball.global_position.x - sx
+				print("[BetterTutorial] FAKE_PASS type=", int(a["type"]), " dx=", int(round(diff)), " vx=", int(round(max_vx)))
+				if diff > 20.0 or max_vx > 100.0:
+					await _flash("✓ 假动作成功", GOOD, 1.1)
+					return true
+				await _flash("按住 Ctrl 再按 J。", WARN, 1.3)
+			else:
+				await _flash("假动作：按住 Ctrl，再按 J。", WARN, 1.4)
+		elif not events["dig"].is_empty():
+			var dg = events["dig"][0]
+			if env["control"] == "button" and env["aim"] == "free" and dg["p"] == p and int(dg["type"]) == 1:
+				await _flash("✓ 假动作成功", GOOD, 1.1)
+				return true
+			await _flash("用 J 平快传，不用垫球键。", WARN, 1.4)
+		else:
+			await _flash("跳起高点，按住 Ctrl 按 J。", WARN, 1.3)
+		await _wait_attack_ready(p)
+		await _sleep(0.25)
+	return false
+
+
+func _v4_skill_coop_multi() -> bool:
+	var p: Player = own[1]
+	var mate: Player = own[0]
+	_bench_except(p)
+	_park_enemies()
+	_ball_stash()
+	_task_meta("站10 配合三球", "第一球：队友的球")
+	# ---- ball 1: teammate's ball: do not steal (S defend), mate digs (K) ----
+	await _sleep(0.4)
+	while _alive():
+		_park_enemies()
+		_bench_except(p)
+		_soft_reset(p)
+		_place(p, -400.0, -20.0, true, false)
+		_activate(p)
+		await _frames(3)
+		_clear_events()
+		_set_prompt("队友的球：按 S 张臂。")
+		var f := 0
+		var armed := false
+		while _alive() and f < 600 and not armed:
+			for e in events["defend"]:
+				if e["p"] == p and bool(e["value"]):
+					armed = true
+			f += 1
+			if not armed:
+				await get_tree().process_frame
+		if not _alive():
+			return false
+		if not armed:
+			await _flash("按 S 张臂让开。", WARN, 1.2)
+			continue
+		await _flash("✓ 不抢", GOOD, 0.7)
+		break
+	if not _alive():
+		return false
+	_bench_except(mate)
+	_park_enemies()
+	_place(mate, -260.0, -20.0, true, false)
+	_activate(mate)
+	await _sleep(0.2)
+	while _alive():
+		_bench_except(mate)
+		_soft_reset(mate)
+		_place(mate, -260.0, -20.0, true, false)
+		_activate(mate)
+		_clear_events()
+		_set_prompt("队友接球：按 K 垫高。")
+		_hold_ball(mate.global_position + Vector2(30.0, -55.0), 0, Game.teams[1])
+		_release_on_dig = true
+		var f := 0
+		var got := false
+		while _alive() and f < 720 and events["dig"].is_empty():
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not events["dig"].is_empty() and events["dig"][0]["p"] == mate and int(events["dig"][0]["type"]) == 0:
+			got = true
+			await _flash("✓ 第一球：队友接", GOOD, 0.9)
+			break
+		await _flash("按 K 垫高。", WARN, 1.1)
+		await _sleep(0.2)
+	await _sleep(0.25)
+	# ---- ball 2: your ball: K dig ----
+	_task_meta("站10 配合三球", "第二球：你的球")
+	while _alive():
+		_park_enemies()
+		_bench_except(p)
+		_soft_reset(p)
+		_place(p, -300.0, -20.0, true, false)
+		_activate(p)
+		await _frames(3)
+		_clear_events()
+		_set_prompt("你的球：按 K 垫高。")
+		_hold_ball(p.global_position + Vector2(30.0, -55.0), 0, Game.teams[1])
+		_release_on_dig = true
+		var f := 0
+		var got := false
+		while _alive() and f < 720 and events["dig"].is_empty():
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not events["dig"].is_empty() and events["dig"][0]["p"] == p and int(events["dig"][0]["type"]) == 0:
+			got = true
+			await _flash("✓ 第二球：你接", GOOD, 0.9)
+			break
+		await _flash("按 K 垫高。", WARN, 1.1)
+		await _sleep(0.2)
+	await _sleep(0.25)
+	# ---- ball 3: cover position: retreat left, then dig the rebound ----
+	_task_meta("站10 配合三球", "第三球：保护站位")
+	while _alive():
+		_park_enemies()
+		_bench_except(p)
+		_soft_reset(p)
+		_place(p, -180.0, -20.0, true, false)
+		_activate(p)
+		await _frames(3)
+		_clear_events()
+		_set_prompt("保护站位：按住 A 退到后场。")
+		var f := 0
+		var moved := false
+		while _alive() and f < 720:
+			if p.global_position.x < -430.0:
+				moved = true
+				break
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not moved:
+			await _flash("按住 A 退到后场。", WARN, 1.2)
+			continue
+		break
+	await _flash("✓ 退到保护位", GOOD, 0.7)
+	while _alive():
+		_bench_except(p)
+		_park_enemies()
+		_soft_reset(p)
+		_activate(p)
+		_clear_events()
+		_set_prompt("保护救球：按 K 垫起。")
+		_hold_ball(p.global_position + Vector2(-24.0, -58.0), 0, Game.teams[2], enemy[0])
+		_release_on_dig = true
+		var f := 0
+		var got := false
+		while _alive() and f < 720 and events["dig"].is_empty():
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not events["dig"].is_empty() and events["dig"][0]["p"] == p and int(events["dig"][0]["type"]) == 0:
+			got = true
+			await _flash("✓ 第三球：保护救起", GOOD, 1.1)
+			return true
+		await _flash("按 K 垫起。", WARN, 1.1)
+		await _sleep(0.2)
+	return false
+
+
+# ------------------------- 24 进阶技巧 v4（4 站） -------------------------
+func _v4_run_advanced() -> void:
+	var start := await _v4_common_start(4, "四站全过，才算通关。", "24 进阶技巧")
+	if not _alive():
+		return
+	_refresh_perfect_block_hints()
+	if _pb_mode == "blocked" and start <= 3:
+		# 可先完成前三站；到站4 时再给阻断提示（不提前卡住前面）。
+		pass
+	for i in range(start, 4):
+		var ok := false
+		match i:
+			0:
+				ok = await _v4_adv_putback()
+			1:
+				ok = await _v4_adv_air_adjust()
+			2:
+				ok = await _v3_adv_parry()
+			3:
+				ok = await _v3_adv_perfect_block()
+		if not _alive() or not ok:
+			return
+		await _v4_common_finish(i, "")
+	await _v4_common_pass("✓ 进阶技巧通过")
+
+
+func _v4_adv_putback() -> bool:
+	var p: Player = own[2]
+	_bench_except(p)
+	_park_enemies()
+	_ball_stash()
+	_task_meta("站1 补扣", "第一板：跳起按 J")
+	_set_prompt("第一板：蓄力跳，高点按 J。")
+	await _sleep(0.6)
+	while _alive():
+		await _wait_attack_ready(p)
+		var r1: Dictionary = await _v3_attack_feed(p, -220.0, Vector2(-220.0, -250.0), 0, 720, false)
+		if not _alive():
+			return false
+		if r1["ok"] and (int(r1["type"]) in [1, 2] or bool(r1.get("is_custom", false))):
+			break
+		if r1["kind"] == "dig":
+			await _flash("按 J 扣出去。", WARN, 1.2)
+		else:
+			await _flash("蓄力跳，高点按 J。", WARN, 1.2)
+		await _wait_attack_ready(p)
+		await _sleep(0.25)
+	await _flash("被拦回了！（脚本喂回）", WARN, 1.0)
+	await _sleep(0.25)
+	_task_meta("站1 补扣", "脚本喂回 → 再跳按 J")
+	_set_prompt("补扣：再跳，高点按 J。")
+	while _alive():
+		await _wait_attack_ready(p)
+		var r2: Dictionary = await _v3_attack_feed(p, -220.0, Vector2(-220.0, -250.0), 0, 720, true)
+		if not _alive():
+			return false
+		if r2["ok"] and (int(r2["type"]) in [1, 2] or bool(r2.get("is_custom", false))) and float(r2["x"]) > 0.0 and float(r2["x"]) <= 900.0:
+			await _flash("✓ 补扣成功", GOOD, 1.1)
+			return true
+		if r2["kind"] == "dig":
+			await _flash("用 J 或 U 扣。", WARN, 1.2)
+		elif r2["ok"]:
+			await _flash("出界，再收一点。", WARN, 1.3)
+		else:
+			await _flash("再跳，高点按 J。", WARN, 1.2)
+		await _wait_attack_ready(p)
+		await _sleep(0.25)
+	return false
+
+
+func _v4_adv_air_adjust() -> bool:
+	var setter: Player = own[0]
+	var attacker: Player = own[2]
+	_bench_except(setter)
+	_park_enemies()
+	_ball_stash()
+	_task_meta("站2 空摘调整攻", "第一触：空摘")
+	_set_prompt("空摘：跳起，空中按 K。")
+	await _sleep(0.6)
+	var picked := false
+	while _alive() and not picked:
+		_park_enemies()
+		_bench_except(setter)
+		_soft_reset(setter)
+		_place(setter, -300.0, -20.0, true, false)
+		_activate(setter)
+		await _frames(3)
+		_clear_events()
+		# 真实第一触来球：对方发/扣来的高球（belonging=对方, hit_times=0, shooter=对方）
+		_hold_ball(Vector2(-300.0, -330.0), 0, Game.teams[2], enemy[0])
+		_release_on_dig = true
+		var f := 0
+		while _alive() and f < 600 and events["dig"].is_empty():
+			f += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not events["dig"].is_empty():
+			var e = events["dig"][0]
+			print("[BetterTutorial] AIR_PICK_FIRST type=", int(e["type"]), " py=", int(float(e.get("py", -20.0))))
+			if e["p"] == setter and int(e["type"]) == 0 and float(e.get("py", -20.0)) < -50.0:
+				picked = true
+				await _flash("✓ 空摘", GOOD, 0.9)
+			else:
+				await _flash("跳起来，空中按 K。", WARN, 1.3)
+		else:
+			await _flash("跳起，空中按 K。", WARN, 1.2)
+		if not picked:
+			await _sleep(0.25)
+	if not _alive():
+		return false
+	await _sleep(0.25)
+	_task_meta("站2 空摘调整攻", "第二触：调整攻（分段）")
+	_set_prompt("调整攻：再跳，高点按 J。")
+	while _alive():
+		await _wait_attack_ready(attacker)
+		# 空摘一触后，主攻手第二触直接打：hit_times=1（教学校验）
+		var r: Dictionary = await _v3_attack_feed(attacker, -200.0, Vector2(-200.0, -260.0), 1, 720, true)
+		if not _alive():
+			return false
+		if r["ok"] and (int(r["type"]) in [1, 2] or bool(r.get("is_custom", false))) and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
+			await _flash("✓ 空摘调整攻成功", GOOD, 1.1)
+			return true
+		if r["kind"] == "dig":
+			await _flash("用 J 或 U 扣。", WARN, 1.2)
+		elif r["ok"]:
+			await _flash("出界，再收一点。", WARN, 1.3)
+		else:
+			await _flash("再跳，高点按 J。", WARN, 1.2)
+		await _wait_attack_ready(attacker)
+		await _sleep(0.25)
+	return false
+
+
+# ===========================================================================
+# Dual-platform / input-mode adaptation (0.4.0)
+# Official runtime sources:
+#  - platform: GameCanvs.is_mobile_app() == OS.get_name() in {Android, iOS}
+#  - touch control: GameCanvs.mobile_control.IsButtonControl (official setting
+#    key "IsButtonControl", UI "按键触控"; false = drag/gesture arrow control)
+#  - touch aim: mobile_control.SupportAtk (UI "辅助进攻"; false = free aim)
+#  - touch auto up-dash: mobile_control.AutoUpDashOnJumpRelease
+#  - PC free ball: Game.map/MouseNode.is_active_mode (F2); FreeAtk = mouse1,
+#    FreeDig = mouse2 in project.godot.
+#  - gamepad: last input event is joypad.
+# Production never sets the optional root meta test hook below.
+# ===========================================================================
+
+const BT_TEST_ENV_META := "BTUT_TEST_INPUT_ENV"
+
+
+func _bt_env() -> Dictionary:
+	var root := get_tree().root if is_inside_tree() else null
+	if root != null and root.has_meta(BT_TEST_ENV_META):
+		var forced := str(root.get_meta(BT_TEST_ENV_META))
+		match forced:
+			"mobile_button_assist":
+				return {"platform": "mobile", "control": "button", "aim": "assist", "auto_up": false, "sig": forced}
+			"mobile_button_free":
+				return {"platform": "mobile", "control": "button", "aim": "free", "auto_up": false, "sig": forced}
+			"mobile_arrow_assist":
+				return {"platform": "mobile", "control": "arrow", "aim": "assist", "auto_up": false, "sig": forced}
+			"mobile_arrow_free":
+				return {"platform": "mobile", "control": "arrow", "aim": "free", "auto_up": false, "sig": forced}
+			"mobile_arrow_auto_up":
+				return {"platform": "mobile", "control": "arrow", "aim": "assist", "auto_up": true, "sig": forced}
+			"mobile_button_auto_up":
+				return {"platform": "mobile", "control": "button", "aim": "assist", "auto_up": true, "sig": forced}
+			"pc_free":
+				return {"platform": "pc", "control": "keys", "aim": "free", "auto_up": false, "sig": forced}
+			"pc_assist":
+				return {"platform": "pc", "control": "keys", "aim": "assist", "auto_up": false, "sig": forced}
+			"gamepad":
+				return {"platform": "pc", "control": "gamepad", "aim": "assist", "auto_up": false, "sig": forced}
+			_:
+				pass
+	var mobile := false
+	if is_instance_valid(GameCanvs) and GameCanvs.has_method("is_mobile_app"):
+		mobile = bool(GameCanvs.is_mobile_app())
+	if mobile:
+		var mc = GameCanvs.get("mobile_control")
+		var button := false
+		var assist := true
+		var auto_up := false
+		if mc != null and is_instance_valid(mc):
+			button = bool(mc.get("IsButtonControl")) if mc.get("IsButtonControl") != null else false
+			assist = bool(mc.get("SupportAtk")) if mc.get("SupportAtk") != null else true
+			auto_up = bool(mc.get("AutoUpDashOnJumpRelease")) if mc.get("AutoUpDashOnJumpRelease") != null else false
+		var ctrl := "button" if button else "arrow"
+		var aim := "assist" if assist else "free"
+		return {"platform": "mobile", "control": ctrl, "aim": aim, "auto_up": auto_up, "sig": "mobile_%s_%s_%s" % [ctrl, aim, str(auto_up)]}
+	# PC
+	if _bt_last_device == "gamepad":
+		return {"platform": "pc", "control": "gamepad", "aim": "assist", "auto_up": false, "sig": "gamepad"}
+	var free := false
+	if is_instance_valid(Game) and Game.map != null:
+		var mn = Game.map.get_node_or_null("MouseNode")
+		if mn != null and "is_active_mode" in mn:
+			free = bool(mn.get("is_active_mode"))
+	return {"platform": "pc", "control": "keys", "aim": "free" if free else "assist", "auto_up": false, "sig": "pc_keys_free" if free else "pc_keys_assist"}
+
+
+func _bt_mode_badge() -> String:
+	var e := _bt_env()
+	if e["platform"] == "mobile":
+		var c := "按键" if e["control"] == "button" else "箭头滑动"
+		var a := "辅助进攻" if e["aim"] == "assist" else "自由进攻"
+		return "手机·%s·%s" % [c, a]
+	if e["control"] == "gamepad":
+		return "手柄"
+	if e["aim"] == "free":
+		return "电脑·自由出球（左键攻/右键传）"
+	return "电脑键鼠·辅助进攻"
+
+
+func _bt_key(action: String, fallback: String) -> String:
+	var s := _action_key_label(action)
+	if s.is_empty():
+		return fallback
+	# friendly long names
+	match s:
+		"Space":
+			return "空格"
+		"Left":
+			return "←"
+		"Right":
+			return "→"
+		"Up":
+			return "↑"
+		"Down":
+			return "↓"
+	return s
+
+
+func _bt_render_pc(text: String, env: Dictionary) -> String:
+	var s := text
+	var left := _bt_key("Left1", "A")
+	var right := _bt_key("Right1", "D")
+	var up := _bt_key("Up1", "W")
+	var defend := _bt_key("Defend1", "S")
+	var k := _bt_key("DefendDig1", "K")
+	var j := _bt_key("SoftAtk1", "J")
+	var u := _bt_key("HeavyAtk1", "U")
+	var r := _bt_key("Skill1", "R")
+	var cancel := _bt_key("Cancel1", "Ctrl")
+	var dash := _bt_key("Dash1", "Shift")
+	var jump := _bt_key("Jump1", "空格")
+	# placeholders avoid re-replacing inserted labels
+	s = s.replace("Shift", "\u0001dash\u0001").replace("Ctrl", "\u0001cancel\u0001").replace("空格", "\u0001jump\u0001")
+	s = s.replace("A", "\u0001left\u0001").replace("D", "\u0001right\u0001").replace("W", "\u0001up\u0001").replace("S", "\u0001defend\u0001")
+	s = s.replace("K", "\u0001k\u0001").replace("J", "\u0001j\u0001").replace("U", "\u0001u\u0001").replace("R", "\u0001r\u0001")
+	s = s.replace("\u0001dash\u0001", dash).replace("\u0001cancel\u0001", cancel).replace("\u0001jump\u0001", jump)
+	s = s.replace("\u0001left\u0001", left).replace("\u0001right\u0001", right).replace("\u0001up\u0001", up).replace("\u0001defend\u0001", defend)
+	s = s.replace("\u0001k\u0001", k).replace("\u0001j\u0001", j).replace("\u0001u\u0001", u).replace("\u0001r\u0001", r)
+	return s
+
+
+func _bt_touch_rules() -> Dictionary:
+	# raw PC phrase -> [button mode, arrow/gesture mode, gamepad]
+	return {
+		"A 向左，D 向右。": ["向左再向右推摇杆。", "向左再向右推摇杆。", "左摇杆先左后右。"],
+		"按住 A 或 D 走一步。": ["推左侧摇杆走一步。", "推左侧摇杆走一步。", "推左摇杆走一步。"],
+		"按住方向，再按 Shift。": ["推住摇杆，点「冲刺」键。", "推住摇杆，双击摇杆冲刺。", "推住摇杆，按冲刺键。"],
+		"先按住方向，再按 Shift。": ["先推住摇杆，再点「冲刺」。", "先推住摇杆，再双击摇杆。", "先推住摇杆，再按冲刺键。"],
+		"按住空格蓄力，松手起跳。": ["按住轮盘左键蓄力，松开跳。", "按住右侧屏幕蓄力，松开跳。", "按住跳跃键蓄力，松开跳。"],
+		"空格多按一会儿，再松开。": ["跳跃键多按住一会儿。", "右侧屏幕多按住一会儿。", "跳跃键多按住一会儿。"],
+		"按住空格，松开起跳。": ["按住轮盘左键，松开跳。", "按住右侧屏幕，松开跳。", "按住跳跃键，松开跳。"],
+		"空中按住 W，再按 Shift。": ["摇杆向上推，点「冲刺」。", "空中向上双击左侧摇杆。", "摇杆向上+冲刺键。"],
+		"按住 W 再按 Shift。": ["摇杆向上推，再点冲刺。", "空中向上双击摇杆。", "摇杆向上+冲刺键。"],
+		"发球：K 抛球 → 蓄力跳 → D 追球 → J。": ["上键抛球→轮盘左键蓄力跳→右推追球→右滑摇杆。", "向上长滑抛球→按住右屏蓄力跳→右滑追球击球。", "抛球键→蓄力跳→右移→轻击。"],
+		"发完回位：按住 A 后退。": ["发完回位：摇杆向左后退。", "发完回位：摇杆向左后退。", "发完回位：摇杆向左后退。"],
+		"先按 K 抛球。": ["先点轮盘上键抛球。", "先向上长滑抛球。", "先按抛球键。"],
+		"接发：按 K 把球垫高。": ["接发：点轮盘上方传球键。", "接发：右侧向上长滑。", "接发：按垫高键。"],
+		"用 K 垫高。": ["点上方传球键。", "右侧向上长滑。", "按垫高键。"],
+		"按 K 垫高。": ["点上方传球键。", "右侧向上长滑。", "按垫高键。"],
+		"二传：按 K 把球传高。": ["二传：点轮盘上方传球键。", "二传：右侧向上长滑。", "二传：按垫高键。"],
+		"用 K 把球传高。": ["点上方传球键传高。", "右侧向上长滑传高。", "按垫高键传球。"],
+		"按 S 张臂。": ["点轮盘下键张臂。", "右侧向下滑张臂。", "按防守键张臂。"],
+		"按 S 张臂让开。": ["点轮盘下键张臂让开。", "右侧向下滑让开。", "按防守键让开。"],
+		"起跳拦球：按住空格，松手起跳。": ["起跳拦球：按住轮盘左键，松开跳。", "起跳拦球：按住右侧屏幕，松开跳。", "起跳拦球：按住跳跃键，松开跳。"],
+		"第一拍：按 K 把球垫高。": ["第一拍：点上方传球键垫高。", "第一拍：右侧向上长滑垫高。", "第一拍：按垫高键。"],
+		"第一拍：用 K 垫高。": ["第一拍：点上方传球键。", "第一拍：右侧向上长滑。", "第一拍：按垫高键。"],
+		"第一拍：K 垫高": ["第一拍：上方键垫高", "第一拍：向上长滑垫高", "第一拍：垫高键"],
+		"第二拍：按 K 把球传高。": ["第二拍：点上方传球键传高。", "第二拍：右侧向上长滑传高。", "第二拍：按垫高键。"],
+		"第二拍：用 K 传高。": ["第二拍：点上方传球键。", "第二拍：右侧向上长滑。", "第二拍：按垫高键。"],
+		"第二拍：K 传高": ["第二拍：上方键传高", "第二拍：向上长滑传高", "第二拍：垫高键"],
+		"按 K 传高。": ["点上方传球键传高。", "右侧向上长滑。", "按垫高键。"],
+		"第三拍：蓄力跳，高点按 J 过网。": ["第三拍：蓄力跳，高点向右滑摇杆。", "第三拍：蓄力跳，高点右侧向右滑。", "第三拍：蓄力跳，高点按轻击。"],
+		"第三拍：J 平扣过网": ["第三拍：轻击过网", "第三拍：右滑过网", "第三拍：轻击过网"],
+		"第三拍用 J 平扣。": ["第三拍向右滑摇杆平扣。", "第三拍右侧向右滑。", "第三拍按轻击。"],
+		"用 J 平扣过网。": ["向右滑摇杆平扣过网。", "右侧向右滑过网。", "按轻击过网。"],
+		"第三拍按 J，不用 K。": ["第三拍向右滑，不用传球。", "第三拍向右滑，不用上滑。", "第三拍按轻击，不用垫高键。"],
+		"起跳，高点按 J。": ["起跳，高点向右滑。", "起跳，高点向右滑。", "起跳，高点按轻击。"],
+		"发球到深区：K → 蓄力跳 → D → J。": ["上键抛球→蓄力跳→右推→右滑摇杆。", "向上长滑→右屏蓄力跳→右滑追球击球。", "抛球键→蓄力跳→右移→轻击。"],
+		"J 平扣：蓄力跳，高点按 J。": ["平扣：蓄力跳，高点向右滑摇杆。", "平扣：蓄力跳，高点向右滑。", "平扣：蓄力跳，高点按轻击。"],
+		"按 J 平扣。": ["向右滑摇杆平扣。", "右侧向右滑。", "按轻击。"],
+		"高点按 J 平扣。": ["高点向右滑摇杆。", "高点右侧向右滑。", "高点按轻击。"],
+		"先 J 打深": ["先右滑打深", "先右滑打深", "先轻击打深"],
+		"U 压前：蓄力跳，高点按 U。": ["压前：蓄力跳，高点向右下滑摇杆。", "压前：蓄力跳，高点右侧向右下滑。", "压前：蓄力跳，高点按重击。"],
+		"按 U 钉地板。": ["向右下滑摇杆钉地板。", "右侧向右下滑钉地板。", "按重击钉地板。"],
+		"高点按 U 钉地板。": ["高点向右下滑摇杆。", "高点右侧向右下滑。", "高点按重击。"],
+		"再 U 压前": ["再右下滑压前", "再右下滑压前", "再重击压前"],
+		"探头：蓄力跳，高点按 J。": ["探头：蓄力跳，高点向右滑摇杆。", "探头：蓄力跳，高点向右滑。", "探头：蓄力跳，高点按轻击。"],
+		"用 J 或 U 扣，不用 K。": ["向右或右下滑摇杆扣。", "向右或右下滑扣。", "按轻击或重击，不用垫高。"],
+		"高点按 J 扣下去。": ["高点向右滑扣下去。", "高点向右滑扣下去。", "高点按轻击扣下去。"],
+		"用 J 或 U 扣。": ["向右或右下斜滑扣。", "向右或右下滑扣。", "按轻击或重击。"],
+		"二触攻：跳起按 J 过网。": ["二触攻：跳起向右滑摇杆。", "二触攻：跳起向右滑。", "二触攻：跳起按轻击。"],
+		"高球：跳 → W+Shift 上冲 → J。": ["高球：跳→摇杆向上+冲刺→向右滑摇杆。", "高球：跳→上冲→右滑。", "高球：跳→上冲→轻击。"],
+		"跳起，W+Shift 上冲够球。": ["摇杆向上+冲刺够球。", "空中向上双击摇杆够球。", "上方向+冲刺键够球。"],
+		"跳传：跳起，空中按 K。": ["跳传：轮盘左键跳，空中点传球键。", "跳传：右屏跳，空中向上长滑。", "跳传：跳跃后按垫高键。"],
+		"跳起，空中按 K。": ["跳起，空中点上方传球键。", "跳起，空中向上长滑。", "跳起，空中按垫高键。"],
+		"跳起来，空中按 K。": ["跳起来，空中点上方传球键。", "跳起来，空中向上长滑。", "跳起来，空中按垫高键。"],
+		"空摘：跳起，空中按 K。": ["空摘：跳起，空中点上方传球键。", "空摘：跳起，空中向上长滑。", "空摘：跳起，空中按垫高键。"],
+		"第一板：蓄力跳，高点按 J。": ["第一板：蓄力跳，高点向右滑摇杆。", "第一板：蓄力跳，高点向右滑。", "第一板：蓄力跳，高点按轻击。"],
+		"按 J 扣出去。": ["向右滑摇杆扣出去。", "右侧向右滑扣出去。", "按轻击扣出去。"],
+		"蓄力跳，高点按 J。": ["蓄力跳，高点向右滑。", "蓄力跳，高点向右滑。", "蓄力跳，高点按轻击。"],
+		"第一板：跳起按 J": ["第一板：跳起右滑", "第一板：跳起右滑", "第一板：跳起轻击"],
+		"补扣：再跳，高点按 J。": ["补扣：再跳，高点向右滑摇杆。", "补扣：再跳，高点向右滑。", "补扣：再跳，高点按轻击。"],
+		"再跳，高点按 J。": ["再跳，高点向右滑。", "再跳，高点向右滑。", "再跳，高点按轻击。"],
+		"调整攻：再跳，高点按 J。": ["调整攻：再跳，高点向右滑摇杆。", "调整攻：再跳，高点向右滑。", "调整攻：再跳，高点按轻击。"],
+		"正常速度考核：蓄力跳，高点按 J。": ["正常速度考核：蓄力跳，高点向右滑。", "正常速度考核：蓄力跳，高点向右滑。", "正常速度考核：蓄力跳，高点按轻击。"],
+		"慢动作：看准来球，高点按 J。": ["慢动作：看准来球，高点向右滑。", "慢动作：看准来球，高点向右滑。", "慢动作：看准来球，高点按轻击。"],
+		"用 J 顶回去，不用 K。": ["向右滑顶回去，不用传球。", "向右滑顶回去，不用上滑。", "按轻击顶回去，不用垫高。"],
+		"高点按 J 顶回去。": ["高点向右滑顶回去。", "高点向右滑顶回去。", "高点按轻击顶回去。"],
+		"脚本喂回 → 再跳按 J": ["脚本喂回 → 再跳右滑", "脚本喂回 → 再跳右滑", "脚本喂回 → 再跳轻击"],
+		"正常速度考核：蓄力跳，空中按技能键 R。": ["正常速度考核：蓄力跳，空中点技能键。", "正常速度考核：蓄力跳，空中向左下滑。", "正常速度考核：蓄力跳，空中按技能键。"],
+		"正常速度考核：蓄力跳，空中按跳跃键或 R。": ["正常速度考核：蓄力跳，空中点技能或再按跳跃。", "正常速度考核：蓄力跳，空中左下滑或再点右屏。", "正常速度考核：蓄力跳，空中技能或跳跃键。"],
+		"正常速度考核：蓄力跳，空中再按跳跃键。": ["正常速度考核：蓄力跳，空中再按一次跳跃键。", "正常速度考核：蓄力跳，空中再点一下右侧屏幕。", "正常速度考核：蓄力跳，空中再按跳跃键。"],
+		"蓄力跳；空中按技能键 R 开完美拦网（不用改设置）。": ["蓄力跳；空中点「技能」键开完美拦网。", "蓄力跳；空中右侧向左下滑开技能。", "蓄力跳；空中按技能键开完美拦网。"],
+		"蓄力跳；空中按跳跃键或技能键 R 开完美拦网。": ["蓄力跳；空中点「技能」或再按跳跃。", "蓄力跳；空中左下滑或再点右屏。", "蓄力跳；空中技能或跳跃键。"],
+		"蓄力跳；空中再按跳跃键开完美拦网。": ["蓄力跳；空中再按一次「跳跃」键。", "蓄力跳；空中再点一下右侧屏幕。", "蓄力跳；空中再按跳跃键。"],
+		"再按技能键 R 开窗。": ["再点技能键开窗。", "再向左下滑开技能。", "再按技能键开窗。"],
+		"空中再按跳跃键开窗。": ["空中再按一次跳跃键开窗。", "空中再点一下右侧屏幕。", "空中再按跳跃键开窗。"],
+		"蓄力跳 → 空中技能键 R": ["蓄力跳 → 空中技能键", "蓄力跳 → 空中向左下滑", "蓄力跳 → 空中技能键"],
+		"蓄力跳 → 跳跃键或 R": ["蓄力跳 → 跳跃键或技能", "蓄力跳 → 右屏或左下滑", "蓄力跳 → 跳跃或技能"],
+		"蓄力跳 → 空中跳跃键": ["蓄力跳 → 空中跳跃键", "蓄力跳 → 空中再点右屏", "蓄力跳 → 空中跳跃键"],
+		"队友的球：按 S 张臂。": ["队友的球：点轮盘下键张臂。", "队友的球：右侧向下滑张臂。", "队友的球：按防守键张臂。"],
+		"队友接球：按 K 垫高。": ["队友接球：点上方传球键。", "队友接球：右侧向上长滑。", "队友接球：按垫高键。"],
+		"你的球：按 K 垫高。": ["你的球：点上方传球键。", "你的球：右侧向上长滑。", "你的球：按垫高键。"],
+		"保护站位：按住 A 退到后场。": ["保护站位：摇杆向左退到后场。", "保护站位：摇杆向左退到后场。", "保护站位：摇杆向左退到后场。"],
+		"按住 A 退到后场。": ["摇杆向左退到后场。", "摇杆向左退到后场。", "摇杆向左退到后场。"],
+		"保护救球：按 K 垫起。": ["保护救球：点上方传球键垫起。", "保护救球：右侧向上长滑。", "保护救球：按垫高键。"],
+		"按 K 垫起。": ["点上方传球键垫起。", "右侧向上长滑。", "按垫高键。"],
+		"对按 1 · 错按 2": ["点下方「对」或「错」", "点下方「对」或「错」", "选下方「对」或「错」"],
+		"背传：按住 Ctrl，再按 K。": ["背传替代：点轮盘快传键前传。", "背传：右侧向左上长滑。", "背传：取消键+垫高键。"],
+		"按住 Ctrl 再按 K。": ["点轮盘快传键。", "右侧向左上长滑。", "取消键+垫高键。"],
+		"按住 Ctrl，再按 K。": ["按住快传键。", "右侧向左上长滑。", "取消键+垫高键。"],
+		"挑球：按住 Ctrl，再按 U。": ["挑球：跳起，右侧摇杆向上直拖。", "挑球：跳起，先右下再拖右上松手。", "挑球：取消键+重击键。"],
+		"按住 Ctrl 再按 U。": ["摇杆向上直拖。", "先右下再拖右上松手。", "取消键+重击键。"],
+		"用 U 挑球，不用垫球键。": ["摇杆向上直拖挑高。", "先右下再拖右上挑高。", "取消键+重击键挑高。"],
+		"跳起高点，按住 Ctrl 按 U。": ["跳起高点，摇杆向上直拖。", "跳起高点，先右下再拖右上。", "跳起高点，取消键+重击键。"],
+		"假动作：按住 Ctrl，再按 J。": ["假动作：跳起，摇杆向右上斜拖。", "假动作：跳起，先右下再拖直上松手。", "假动作：取消键+轻击键。"],
+		"按住 Ctrl 再按 J。": ["摇杆向右上斜拖。", "先右下再拖直上松手。", "取消键+轻击键。"],
+		"用 J 平快传，不用垫球键。": ["摇杆向右上斜拖传平快球。", "先右下再拖直上松手。", "取消键+轻击键。"],
+		"跳起高点，按住 Ctrl 按 J。": ["跳起高点，摇杆向右上斜拖。", "跳起高点，先右下再拖直上。", "跳起高点，取消键+轻击键。"],
+	}
+
+
+func _bt_render_touch(text: String, env: Dictionary) -> String:
+	var s := text
+	var btn: bool = str(env["control"]) == "button"
+	var pad: bool = str(env["control"]) == "gamepad"
+	# Mode-specific alternatives / overrides first.
+	if env.get("auto_up", false):
+		if s == "空中按住 W，再按 Shift。":
+			return "松开跳跃会自动上冲。"
+		if s == "按住 W 再按 Shift。":
+			return "松开跳跃即可上冲。"
+	if btn and env["aim"] == "free":
+		match s:
+			"挑球：按住 Ctrl，再按 U。":
+				return "挑球替代：点轮盘上方垫高键起高球。"
+			"按住 Ctrl 再按 U。":
+				return "点轮盘上方垫高键起高球。"
+			"用 U 挑球，不用垫球键。":
+				return "点轮盘上方垫高键起高球。"
+			"跳起高点，按住 Ctrl 按 U。":
+				return "跳起高点，点轮盘上方垫高键。"
+			"✓ 挑球成功": return "✓ 替代高球成功"
+			"假动作：按住 Ctrl，再按 J。":
+				return "假动作替代：点轮盘快传键。"
+			"按住 Ctrl 再按 J。":
+				return "点轮盘快传键。"
+			"用 J 平快传，不用垫球键。":
+				return "点轮盘快传键平快传。"
+			"跳起高点，按住 Ctrl 按 J。":
+				return "跳起高点，点轮盘快传键。"
+			"✓ 假动作成功": return "✓ 替代快传成功"
+			_:
+				pass
+	if btn:
+		# button mode has no Cancel button: back set has a labelled substitute
+		match s:
+			"✓ 背传成功": return "✓ 替代传球成功"
+			_:
+				pass
+	var rules := _bt_touch_rules()
+	for raw in rules.keys():
+		if s.find(raw) >= 0:
+			var arr: Array = rules[raw]
+			var repl: String = str(arr[2] if pad else (arr[0] if btn else arr[1]))
+			s = s.replace(raw, repl)
+	# Safety fallback: no raw PC key names may survive in touch/pad text.
+	var fallback := [
+		["按住空格蓄力，松手起跳。", "按住跳跃蓄力，松开跳。"],
+		["空格", "跳跃"], ["Shift", "冲刺"], ["Ctrl", "取消"],
+		["按技能键 R", "按技能键"], ["技能键 R", "技能键"],
+		["按 A", "向左推摇杆"], ["按 D", "向右推摇杆"], ["按住 A", "摇杆向左"], ["A", "左"], ["D", "右"], ["W", "上"],
+		["按 J", "出球"], ["按 U", "重击"], ["按 K", "传球"], ["按 S", "张臂"],
+		["J", "轻击"], ["U", "重击"], ["K", "传球"], ["S", "防守"], ["R", "技能"],
+	]
+	for pair in fallback:
+		s = s.replace(pair[0], pair[1])
+	return s
+
+
+func _bt_render(text: String) -> String:
+	if text.is_empty():
+		return text
+	var e := _bt_env()
+	if e["platform"] == "mobile" or e["control"] == "gamepad":
+		return _bt_render_touch(text, e)
+	return _bt_render_pc(text, e)
