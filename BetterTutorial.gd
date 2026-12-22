@@ -4,9 +4,7 @@ extends Node
 const TITLES := {
 	"Tutor01_BasicOps": "22 基础操作",
 	"Tutor02_BasicSkills": "23 基础技巧",
-	"Tutor03_Control": "24 进阶·控点",
-	"Tutor04_Adapt": "25 进阶·应变",
-	"Tutor05_Clutch": "26 进阶·硬仗",
+	"Tutor03_Advanced": "24 进阶技巧",
 }
 
 func apply(_mod_root: String) -> void:
