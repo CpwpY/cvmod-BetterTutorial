@@ -1,11 +1,11 @@
 extends Node
-## BetterTutorial 0.4.0 shared tutorial runtime.
+## BetterTutorial 0.5.0 shared tutorial runtime (v4 internal helper names kept).
 ## Three appended offline Stage cards: BasicOps_v3 / BasicSkills_v3 / Advanced_v3 (new IDs, old stars inert).
 
 const TITLES := {
-	"Tutor01_BasicOps_v4": {"no": "22", "name": "基础操作", "hint": "移动 / 发球回位 / 接传扣 / 普通拦网 / 规则"},
-	"Tutor02_BasicSkills_v4": {"no": "23", "name": "基础技巧", "hint": "落点 / 探头 / 二触攻 / 跳传背传 / 挑球假动作 / 高球上冲 / 配合"},
-	"Tutor03_Advanced_v4": {"no": "24", "name": "进阶技巧", "hint": "补扣 / 空摘调整攻 / 弹反 / 完美拦网"},
+	"Tutor01_BasicOps_v5": {"no": "22", "name": "基础操作", "hint": "移动 / 发球回位 / 接传扣 / 普通拦网 / 规则"},
+	"Tutor02_BasicSkills_v5": {"no": "23", "name": "基础技巧", "hint": "落点 / 探头 / 二触攻 / 跳传背传 / 挑球假动作 / 高球上冲 / 配合"},
+	"Tutor03_Advanced_v5": {"no": "24", "name": "进阶技巧", "hint": "补扣 / 空摘调整攻 / 弹反 / 完美拦网"},
 }
 
 const GOLD := Color(1.0, 0.78, 0.24)
@@ -56,6 +56,8 @@ var _v4_cam_prev_manual_zoom := Vector2.ONE
 var _v4_cam_prev_process_input := true
 var _v4_cam_prev_parent: Node = null
 var _v4_cam_prev_current: Camera2D = null
+var _v4_cam_prev_unit: Unit = null
+var _v4_cam_prev_first_person := false
 var _v4_slow_pref := 0.5
 var _v4_slow_target := 0.0
 var _v4_slow_station_active := false
@@ -82,7 +84,7 @@ func run() -> void:
 	_build_hud()
 	_set_title()
 	_set_prompt("准备训练场。")
-	_set_meta("本地离线教学关（BetterTutorial 0.4.0）")
+	_set_meta("本地离线教学关（BetterTutorial 0.5.0）")
 	_v4_camera_begin()
 	await _sleep(0.25)
 	await _prepare_session()
@@ -90,12 +92,15 @@ func run() -> void:
 		return
 	_entered = true
 	print("[BetterTutorial] ENTER level=", level_id, " version=", Game.version, " own=", own.size())
+	if OS.get_environment("BTUT_LAB_FREEPLAY") == "1":
+		# Automated mechanics lab only: prepare arena/HUD but run no station coroutine.
+		return
 	match level_id:
-		"Tutor01_BasicOps_v4":
+		"Tutor01_BasicOps_v5":
 			await _v4_run_basic_ops()
-		"Tutor02_BasicSkills_v4":
+		"Tutor02_BasicSkills_v5":
 			await _v4_run_basic_skills()
-		"Tutor03_Advanced_v4":
+		"Tutor03_Advanced_v5":
 			await _v4_run_advanced()
 		_:
 			await _finish(true)
@@ -129,6 +134,13 @@ func _v4_camera_target() -> Dictionary:
 	var cy := -195.0
 	var z := minf(minf(vp.x / need_w, vp.y / need_h), 0.80)
 	z = clampf(z, 0.34, 0.80)
+	# Honor the game's own lock-view toggle (FirstPerson, set by the official
+	# mobile ButtonBox "锁定视角" button or the FirstPerson input action).
+	# Camera.unit ignores assignments while is_manual=true, so the tutorial
+	# implements the same lock inside its manual framing: follow cur_player
+	# at a readable fixed zoom; toggling off returns to the court overview.
+	if is_instance_valid(GameCanvs) and GameCanvs.FirstPerson and is_instance_valid(Game.cur_player):
+		return {"pos": Game.cur_player.global_position, "zoom": Vector2(z, z), "lock": true}
 	return {"pos": Vector2(cx, cy), "zoom": Vector2(z, z)}
 
 
@@ -145,6 +157,8 @@ func _v4_camera_begin() -> void:
 	_v4_cam_prev_manual_zoom = cam.manual_target_zoom
 	_v4_cam_prev_process_input = cam.is_processing_input()
 	_v4_cam_prev_parent = cam.get_parent()
+	_v4_cam_prev_unit = cam.unit
+	_v4_cam_prev_first_person = GameCanvs.FirstPerson
 	_v4_cam_active = true
 	# load_defalut_level() builds a fresh BaseMap2/Camera while the old
 	# BaseMap/Camera can still be the viewport's active camera. Make our map's
@@ -182,6 +196,13 @@ func _v4_camera_end() -> void:
 		cam.reparent(Game.map, true)
 	cam.global_position = _v4_cam_prev_pos
 	cam.set_process_input(_v4_cam_prev_process_input)
+	if not cam.is_manual:
+		# If the user enabled/kept official lock-view during the tutorial,
+		# hand it back to the official camera follow logic on exit.
+		if GameCanvs.FirstPerson and is_instance_valid(Game.cur_player):
+			cam.unit = Game.cur_player
+		elif not GameCanvs.FirstPerson:
+			cam.unit = _v4_cam_prev_unit
 	cam.reset_smoothing()
 	var cur := get_viewport().get_camera_2d() if is_inside_tree() else null
 	if cur == cam and is_instance_valid(_v4_cam_prev_current) and _v4_cam_prev_current.is_inside_tree():
@@ -241,7 +262,9 @@ func _v4_slow_refresh_label() -> void:
 		return
 	if not _v4_slow_station_active:
 		slow_label.text = ""
+		slow_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		return
+	slow_label.mouse_filter = Control.MOUSE_FILTER_STOP
 	var touch: bool = str(_bt_env().get("platform", "pc")) == "mobile"
 	var suffix := "点此切换" if touch else "F8 切换"
 	var suffix_off := "点此慢动作" if touch else "F8 慢动作"
@@ -444,12 +467,17 @@ func _build_hud() -> void:
 	slow_label.name = "CoachSlow"
 	slow_label.add_theme_font_size_override("font_size", 14)
 	slow_label.add_theme_color_override("font_color", GOLD)
-	slow_label.custom_minimum_size = Vector2(840, 0)
-	slow_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	slow_label.custom_minimum_size = Vector2(0, 0)
+	slow_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	slow_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	slow_label.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	slow_label.text = ""
 	vb.add_child(slow_label)
 	slow_label.gui_input.connect(_bt_on_slow_gui_input)
+	if is_instance_valid(panel):
+		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if is_instance_valid(vb):
+		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bt_quiz_row = HBoxContainer.new()
 	_bt_quiz_row.name = "CoachQuizRow"
 	_bt_quiz_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2419,38 +2447,63 @@ func _v3_basic_move_dash() -> bool:
 	_activate(p)
 	_clear_events()
 	_task_meta("站1 移动与冲刺")
-	_set_prompt("A 向左，D 向右。")
+	_set_prompt("先向左：A。")
 	var start_x: float = p.global_position.x
 	var left := false
 	var right := false
 	var f := 0
 	var hinted := false
-	while _alive() and not (left and right):
+	while _alive() and not left:
 		var dx: float = p.global_position.x - start_x
-		if dx < -40.0:
+		if dx < -28.0 or (p.velocity.x < -35.0 and p.move_dir < 0.0):
 			left = true
-		if dx > 40.0:
-			right = true
 		f += 1
-		if not hinted and f > 360:
+		if not hinted and f > 300:
 			hinted = true
 			await _flash("按住 A 或 D 走一步。", SOFT, 1.8)
 		await get_tree().process_frame
 	if not _alive():
 		return false
-	await _flash("✓ 移动通过", GOOD, 0.9)
+	await _flash("✓ 向左", GOOD, 0.65)
+	# Second direction measured from the CURRENT position, so touch users who
+	# pushed right first (or stopped past the origin) can still pass reliably.
+	start_x = p.global_position.x
+	_set_prompt("再向右：D。")
+	f = 0
+	hinted = false
+	while _alive() and not right:
+		var dx2: float = p.global_position.x - start_x
+		if dx2 > 28.0 or (p.velocity.x > 35.0 and p.move_dir > 0.0):
+			right = true
+		f += 1
+		if not hinted and f > 300:
+			hinted = true
+			await _flash("推住摇杆或按住方向键。", SOFT, 1.8)
+		await get_tree().process_frame
+	if not _alive():
+		return false
+	await _flash("✓ 向右", GOOD, 0.75)
 	_clear_events()
 	_set_prompt("按住方向，再按 Shift。")
 	f = 0
 	hinted = false
-	while _alive() and events["dash"].is_empty():
+	while _alive() and not _dash_seen(p):
 		f += 1
 		if not hinted and f > 320:
 			hinted = true
 			await _flash("先按住方向，再按 Shift。", SOFT, 1.8)
 		await get_tree().process_frame
+	if not _alive():
+		return false
 	await _flash("✓ 冲刺通过", GOOD, 1.0)
 	return _alive()
+
+
+func _dash_seen(p: Player) -> bool:
+	for e in events["dash"]:
+		if e["p"] == p:
+			return true
+	return false
 
 
 func _v3_basic_jump_updash() -> bool:
@@ -2482,15 +2535,16 @@ func _v3_basic_jump_updash() -> bool:
 		if not jumped:
 			await _flash("蓄力不够，再试。", WARN, 1.3)
 			continue
-		await _flash("✓ 蓄力跳", GOOD, 0.7)
-		_clear_events()
+		# Do not block the short airtime with a sleep: show the success marker
+		# while immediately switching to the air up-dash prompt/listener.
+		_flash("✓ 蓄力跳", GOOD, 0.7)
 		_set_prompt("空中按住 W，再按 Shift。")
 		f = 0
 		var up_dashed := false
 		hinted = false
-		while _alive() and f < 260:
+		while _alive() and f < 300:
 			for e in events["dash"]:
-				if e["p"] == p and (e["dir"] as Vector2).y < -0.1:
+				if e["p"] == p and (e["dir"] as Vector2).y < -0.05:
 					up_dashed = true
 			f += 1
 			if not hinted and f > 100:
@@ -2523,7 +2577,7 @@ func _v3_basic_receive_set() -> bool:
 	_bench_except(p)
 	_park_enemies()
 	_ball_stash()
-	_task_meta("站4 接发与二传", "先垫高")
+	_task_meta("站4 接发与二传", "轮班：一传")
 	_set_prompt("接发：按 K 把球垫高。")
 	var got := false
 	while _alive() and not got:
@@ -2544,7 +2598,7 @@ func _v3_basic_receive_set() -> bool:
 			var e = events["dig"][0]
 			if e["p"] == p and int(e["type"]) == 0:
 				got = true
-				await _flash("✓ 垫起", GOOD, 0.9)
+				await _flash("✓ 一传垫起", GOOD, 0.9)
 			else:
 				await _flash("用 K 垫高。", WARN, 1.2)
 		else:
@@ -2554,16 +2608,18 @@ func _v3_basic_receive_set() -> bool:
 	if not _alive():
 		return false
 	await _sleep(0.25)
-	_task_meta("站4 接发与二传", "再传高")
+	var setter: Player = own[1]
+	_bench_except(setter)
+	_task_meta("站4 接发与二传", "轮班：二传")
 	_set_prompt("二传：按 K 把球传高。")
 	got = false
 	while _alive() and not got:
-		var r: Dictionary = await _second_touch_attempt(p)
+		var r: Dictionary = await _second_touch_attempt(setter)
 		if not _alive():
 			return false
 		if r["ok"] and int(r["type"]) == 0:
 			got = true
-			await _flash("✓ 传高", GOOD, 0.9)
+			await _flash("✓ 二传传高", GOOD, 0.9)
 		else:
 			await _flash("用 K 把球传高。", WARN, 1.2)
 			await _sleep(0.25)
@@ -2575,7 +2631,7 @@ func _v3_basic_normal_block() -> bool:
 	_bench_except(p)
 	_park_enemies()
 	_ball_stash()
-	_task_meta("站5 张臂与普通拦网")
+	_task_meta("站5 张臂与普通拦网", "角色：拦网手")
 	while _alive():
 		_park_enemies()
 		_bench_except(p)
@@ -2633,7 +2689,7 @@ func _v3_basic_three_touch() -> bool:
 	_park_enemies()
 	_ball_stash()
 	_show_own_positions(p0, p1, p2)
-	_task_meta("站6 三拍过网", "第一拍：K 垫高")
+	_task_meta("站6 三拍过网", "轮班：一传")
 	_set_prompt("第一拍：按 K 把球垫高。")
 	await _sleep(0.6)
 	var done := false
@@ -2665,7 +2721,7 @@ func _v3_basic_three_touch() -> bool:
 	if not _alive():
 		return false
 	await _flash("✓ 第一拍", GOOD, 0.8)
-	_task_meta("站6 三拍过网", "第二拍：K 传高")
+	_task_meta("站6 三拍过网", "轮班：二传")
 	_set_prompt("第二拍：按 K 把球传高。")
 	await _sleep(0.3)
 	done = false
@@ -2697,7 +2753,7 @@ func _v3_basic_three_touch() -> bool:
 	if not _alive():
 		return false
 	await _flash("✓ 第二拍", GOOD, 0.8)
-	_task_meta("站6 三拍过网", "第三拍：J 平扣过网")
+	_task_meta("站6 三拍过网", "轮班：攻手")
 	_set_prompt("第三拍：蓄力跳，高点按 J 过网。")
 	await _sleep(0.3)
 	done = false
@@ -2921,7 +2977,7 @@ func _v3_skill_probe() -> bool:
 func _v3_skill_second_attack() -> bool:
 	var p: Player = own[0]
 	_bench_except(p)
-	_task_meta("站4 二触攻")
+	_task_meta("站4 二触攻", "轮班：攻手")
 	_set_prompt("二触攻：跳起按 J 过网。")
 	await _sleep(0.6)
 	while _alive():
@@ -3754,20 +3810,20 @@ func _v4_skill_coop_multi() -> bool:
 		break
 	if not _alive():
 		return false
-	_bench_except(mate)
-	_park_enemies()
-	_place(mate, -260.0, -20.0, true, false)
-	_activate(mate)
-	await _sleep(0.2)
 	while _alive():
 		_bench_except(mate)
+		_park_enemies()
 		_soft_reset(mate)
 		_place(mate, -260.0, -20.0, true, false)
 		_activate(mate)
+		await _frames(3)
 		_clear_events()
-		_set_prompt("队友接球：按 K 垫高。")
+		_set_prompt("队友自动接球。")
 		_hold_ball(mate.global_position + Vector2(30.0, -55.0), 0, Game.teams[1])
 		_release_on_dig = true
+		await _frames(2)
+		# Native Defend dig executed by the teammate role (auto-assistant).
+		mate.dig_rpc(Player.DigType.Defend)
 		var f := 0
 		var got := false
 		while _alive() and f < 720 and events["dig"].is_empty():
@@ -3777,10 +3833,9 @@ func _v4_skill_coop_multi() -> bool:
 			return false
 		if not events["dig"].is_empty() and events["dig"][0]["p"] == mate and int(events["dig"][0]["type"]) == 0:
 			got = true
-			await _flash("✓ 第一球：队友接", GOOD, 0.9)
+			await _flash("✓ 队友自动接起", GOOD, 0.9)
 			break
-		await _flash("按 K 垫高。", WARN, 1.1)
-		await _sleep(0.2)
+		await _sleep(0.15)
 	await _sleep(0.25)
 	# ---- ball 2: your ball: K dig ----
 	_task_meta("站10 配合三球", "第二球：你的球")
@@ -3936,7 +3991,7 @@ func _v4_adv_air_adjust() -> bool:
 	_bench_except(setter)
 	_park_enemies()
 	_ball_stash()
-	_task_meta("站2 空摘调整攻", "第一触：空摘")
+	_task_meta("站2 空摘调整攻", "轮班：二传空摘")
 	_set_prompt("空摘：跳起，空中按 K。")
 	await _sleep(0.6)
 	var picked := false
@@ -3972,7 +4027,7 @@ func _v4_adv_air_adjust() -> bool:
 	if not _alive():
 		return false
 	await _sleep(0.25)
-	_task_meta("站2 空摘调整攻", "第二触：调整攻（分段）")
+	_task_meta("站2 空摘调整攻", "轮班：主攻调整攻（分段）")
 	_set_prompt("调整攻：再跳，高点按 J。")
 	while _alive():
 		await _wait_attack_ready(attacker)
@@ -4120,6 +4175,9 @@ func _bt_render_pc(text: String, env: Dictionary) -> String:
 func _bt_touch_rules() -> Dictionary:
 	# raw PC phrase -> [button mode, arrow/gesture mode, gamepad]
 	return {
+		"先向左：A。": ["先向左推摇杆。", "先向左推摇杆。", "左摇杆向左。"],
+		"再向右：D。": ["再向右推摇杆。", "再向右推摇杆。", "左摇杆向右。"],
+		"推住摇杆或按住方向键。": ["推住左侧摇杆。", "推住左侧摇杆。", "推住左摇杆。"],
 		"A 向左，D 向右。": ["向左再向右推摇杆。", "向左再向右推摇杆。", "左摇杆先左后右。"],
 		"按住 A 或 D 走一步。": ["推左侧摇杆走一步。", "推左侧摇杆走一步。", "推左摇杆走一步。"],
 		"按住方向，再按 Shift。": ["推住摇杆，点「冲刺」键。", "推住摇杆，双击摇杆冲刺。", "推住摇杆，按冲刺键。"],
