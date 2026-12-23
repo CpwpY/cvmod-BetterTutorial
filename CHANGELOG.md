@@ -1,4 +1,15 @@
-# Changelog
+﻿# Changelog
+
+## 0.9.0 — 2026-12-23（仅适配游戏 0.73.0 / Godot 4.6；`_v9`）
+
+- **范围**：0.8.0 功能/口径全保留，仅做 0.73.0 适配；新 ID `_v9`，旧 0.1–0.8（含 `_v8`）星键 inert；仍3卡/24关（22=7、23=15、24=8）；不做旧版兼容。官方 0.73 变化据 `mod_projects/release_0.73.0_recon.md` + 恢复工程 `apk-lift/cybervolley0730` + Steam 实际 0.73.0 `Game.version=0.73.0`。
+- **新比赛设置/后排规则**：`_prepare_session` 保存用户 `Game.get_match_settings_data()` 后临时 `apply_match_settings` 官方默认（court/net/ball factors=1.0、serve_rotation=false、back_row_count=0、back_row_line_percent=0、match_count=0、regular25/final15、serve_rotation false）并 `apply_match_settings_to_map`；`_restore_flags` 调用 `_bt_restore_match_settings` 恢复原完整设置（含地图）。防 `atk_rpc/atk/atk_angle` 后排拦截、`is_block` 被 `can_block_by_rule()` 置 false、场地/网高/球大小缩放使教学几何失效；不写用户配置/存档。实测 Steam 0.73 起播种子 `back_row_count=2,line30,court1.3,net1.2,ball1.4` → 教学默认通过 22 七站 → `MATCH_SETTINGS restored` 原值全恢复；24连续也通过并恢复。
+- **拦网姿态/新门控**：普通拦网真实日志改记 `is_block_pose`（手臂姿态）与 `is_block_rule`（`cur.is_block` 规则门控）；判定仍用真实 Defend/PlayerColl 碰撞 + `last_blocker`。实测 0.73 `REAL_BLOCK ... is_block_pose=true is_block_rule=true`。
+- **完美拦网 0.15s 锁 / 默认 Glow / AI perfect block**：教程只以原生 `on_perfect_block_result`/`on_perfect_block_window` 判定，不依赖 `perfect_outline`（0.73 Glow 改 `defend.modulate` 不影响）；`clear_perfect_block_dig_lock` 保留；0.15s 锁/慢动作下 24 站3弹反/站4完美拦网实际 0.73.0 慢0.5x→正常1.0x均过（`PARRY_BALL`、`pb_result=true`）；Apocalypse AI 完美拦网仅其原生触发，未改其行为；脚本拦网站对手冻结不受干扰。
+- **BPB 0.2.0 联动**：沿用 `perfect_block_skill_prehook/_applied/_skill_triggers/_allow_jump/intercept_skill` 接口；实际 0.73.0 装 BPB 0.2.0：`[BetterPerfectBlock] active: legacy_golden_shield=true skill_triggers=true allow_jump=false`、教程 hints `mode=skill_only jump=空格 skill=R`、24站3/4 慢/正常 `pb_result=true`（pf7476→7812）通过。
+- **慢动作/AI助跑/本地化/MobileControl**：`_v4_slow_*` 继续用 Engine.time_scale；0.73 实际 0.5x→正常新冲刺扣/提前起跳/二触早攻/空中横移阶梯过；AI 后排 runup/`dash_jump()` 不改教程脚本站（22真实3v3仍原生AI自然行为，脚本拦网站冻结）；0.73 本地化只改官方 UI/快捷语/卡片文本，本 mod 自有中文 HUD/config/卡片加载、星保存正常；MobileControl/输入动作名未变（recon 字节相同），官方处理器路径手机按键文案连续24-2/22/24站8等过。未改其他 mod。
+- **实际 Steam 0.73.0 证据**：`v090_basic_0730` 22全过+`Tutor01_BasicOps_v9:1`（含种子非默认设置归一→恢复；is_block_pose/rule true）；`v090_new15_0730` 23新站10–15过+`Tutor02_BasicSkills_v9:1`；`v090_new24_0730` 站点5–8过+`Tutor03_Advanced_v9:1`；`v090_cont24_0730` 同球连续 `CONT24_SUCCESS same_ball=true h_seq=0->1->2 pick_type=0 pick_py=-59 atk_p=MainAtker atk_type=1 fx=673 fall_team=1 same_ball_final=true`（非默认设置归一/恢复）；`v090_bpb_tail_0730` BPB0.2.0+弹反完美拦网慢/正常；`v090_modes_0730` 8环境×265 raw `TOTAL_BANNED=0`；`v090_legacy_0730` 含_v8全部旧星 inert/24关24卡/无v9星；`v090_resume_0730` v9进度2→站3无星。恢复工程 `cybervolley0730`（Godot4.6 console headless，D隔离）`p0730_list`/`r0730_22seed3`/`r0730_adv_tail`/`r0730_cont24`过；0.73实际同源_v8构建亦测过旧23站1–9、新24站5–8、手机连续24-2、BPB/完美拦网，后改名v9重跑关键项。
+- **未真机/边界**：无Android真机/APK安装；MobileControl为PC扩展子类绕自毁直接feed官方方法/ScreenTouch/Drag，不是实际屏幕命中；真机由用户用0.73.0 APK复测0.9.0。教学以临时默认规则规避新设置，不按后排规则重写各站；0.35x新站沿用0.8验证，0.73只复测0.5x；旧打手出界/看拦网变线/张臂轻碰未落地；24-1分段保留；24全站/23新站按seed分段验证。发布/备份/镜像结果见 `_tutorial_lab/upload_090*.log` 与本日志末尾记录。
 
 ## 0.8.0 — 2026-12-23（高手技巧补齐 · 24-2 摘拦网球同一颗连续物理）
 
