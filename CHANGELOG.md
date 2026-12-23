@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 — 2026-12-23（安卓真机可用性修复版）
+
+- **版本/ID**：升至 0.5.0；三关改新 ID `Tutor01_BasicOps_v5 / Tutor02_BasicSkills_v5 / Tutor03_Advanced_v5`（仍7/10/4站、3张新卡、总24关）；旧 `_v4` 六文件从包/仓库/镜像移除（RETIRED），0.1–0.4 全部旧星键留档 inert；预置含 `_v4` 全旧键仍24关/24卡/存档原样/无 `_v5` 星。
+- **修「锁定视角」无效**：根因＝教程强制 `Game.camera.is_manual=true`，而官方 `Camera.unit` setter 在 manual 时直接 return；官方 `GameCanvs.FirstPerson` 按钮虽切成 true，`unit=cur_player` 被忽略，相机不动。修复：`_v4_camera_target/_process` 每帧读官方 `GameCanvs.FirstPerson`，开启则 manual 目标跟当前 `Game.cur_player.global_position`（保留可读 zoom），关闭回全景；离站 `_v4_camera_end` 若 FirstPerson 仍开则把 `cam.unit` 交还官方跟随。HUD panel/vb 显式 IGNORE，慢动作标签仅激活站可点并收缩宽度。实测真实 MobileControl `ButtonBox/FirstPerson`：开→target=player、cam_center 跟到球员；关→回(-245,-195)；开锁定后释放教程→cam_manual=false、cam_unit=player、parent=球员、time_scale=1。
+- **修摇杆/触控检测**：全量审计无键盘轮询判定（仅 F8/1/2 键有键盘入口，另有可点按钮）；根因是站1单原点±40阈值/无分步反馈，站2蓄力跳后 `await flash(0.7s)` 阻塞空冲提示与监听吃掉空中窗口，且未说明双击摇杆上半部；HUD 触控拦截风险收窄。修复：站1两段式提示“先向左：A。/再向右：D。”（手机“先向左/再向右推摇杆。”），各从当前点测 `dx±28` 或速度/方向；冲刺只认本球员真实 `on_player_dash`；站2蓄力跳成功立即切“空中…”提示并监听，不阻塞；阈值 `dash.dir.y<-0.05`；按钮/箭头/自动上冲提示保持。真实 MobileControl 官方处理器实测：`v050_mob_s1` 摇杆左(-430→-717)→右(→-23)→双击上半部冲刺→进入站2；`v050_mob_s7` 箭头左上长滑→真实 `EV dig typ0`→背传过站进挑球。限制：Windows 无 Android，MobileControl 在 PC 自毁，测试用 `extends MobileControl` 子类绕过自毁守卫后直接 emit 官方 `gui_input`（完整官方 handler→Input→Game→Player→物理链），不是真实屏幕命中/真机多点触控；需用户在真机 0.5.0 复测。
+- **修“一个人做不到”多人角色**：对照官方 `发球教程`（单人合法发球/真实事件）、`新手教程`（冻结对手 State.Empty + 单触定点喂球）、`进攻教程`（真实队友 AI + 不同球员轮班二传/进攻）。修复：22-4 一传 `own[0]` 与二传 `own[1]` 分属不同球员并标注“轮班：一传/二传”；22-6 三拍本已用 `own[0]/[1]/[2]` 三人，现明示“轮班：一传/二传/攻手”；22-5 标注“角色：拦网手”（单人拦网合法）；23-4 标注“轮班：攻手”；23-10 配合三球第一球玩家只 S 不抢，队友改用原生 `dig_rpc(Defend)` 自动接起（真实 `EV dig`，不再让玩家操作队友 K），后两球仍由玩家接/后退保护；24-2 标注“轮班：二传空摘/主攻调整攻（分段）”。不为不可能单人连触设计假判定；补扣/空摘仍为脚本/分段近似并保留明示。
+- **范围说明**：按用户“先停下补技巧，优先修核心 blocker”，0.4 未落地的高阶技巧补齐（打手出界/看拦网变线/冲刺扣/提前起跳/助跑/二触早攻/张臂轻碰/真实拦回补扣/同球空摘/低球调整等）暂缓，不在 0.5.0 冒充；待本轮真机确认后继续。
+- **回归**：PC 真实 0.72.10 `v050_basic`、`v050_final_skills`、`v050_slow_native`、`v050_bpb`、`v050_bpb_allowjump` 全过并写 `_v5:1`；`v050_legacy`、`v050_resume`、`v050_env`、`v050_modes`（8环境×最新raw，TOTAL_BANNED=0）、`v040_slow_modes`（0.35x持久/失焦/原生暂停/释放1.0）通过；真实 MobileControl 处理器 `v050_mobile_lab`/`v050_mob_s1`/`v050_mob_s7` 通过；0.5 最终2388×1080截图2张干净；无 SCRIPT/Parse ERROR。**未真机验收**：用户 Android 实测反馈为准。
+
 ## 0.4.0 — 2026-12-23
 
 - **仍只 3 张新卡 22/23/24，新关卡 ID `_v4`**：`Tutor01_BasicOps_v4`（7站）、`Tutor02_BasicSkills_v4`（10站）、`Tutor03_Advanced_v4`（4站）；旧 `_v3`/0.2/0.1 文件全部移除不注册，旧星键留档 inert（预置全旧键仍24关/24卡、存档原样、不写新星）。全站通过才写 `_v4:1`；站点完成数写 mod 私有 `user://BetterTutorial_progress.json` 可续玩，通关清空，非官方存档。
