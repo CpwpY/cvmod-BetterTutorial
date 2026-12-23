@@ -2,9 +2,9 @@ extends Node
 ## BetterTutorial aux script: label the five appended tutorial cards in 闯关模式.
 
 const TITLES := {
-	"Tutor01_BasicOps_v4": "22 基础操作",
-	"Tutor02_BasicSkills_v4": "23 基础技巧",
-	"Tutor03_Advanced_v4": "24 进阶技巧",
+	"Tutor01_BasicOps_v5": "22 基础操作",
+	"Tutor02_BasicSkills_v5": "23 基础技巧",
+	"Tutor03_Advanced_v5": "24 进阶技巧",
 }
 
 func apply(_mod_root: String) -> void:
