@@ -1,11 +1,11 @@
 extends Node
-## BetterTutorial 0.6.0 shared tutorial runtime (internal helper names kept).
+## BetterTutorial 0.7.0 shared tutorial runtime (internal helper names kept).
 ## Three appended offline Stage cards: BasicOps_v3 / BasicSkills_v3 / Advanced_v3 (new IDs, old stars inert).
 
 const TITLES := {
-	"Tutor01_BasicOps_v6": {"no": "22", "name": "基础操作", "hint": "移动 / 发球回位 / 接传扣 / 普通拦网 / 规则"},
-	"Tutor02_BasicSkills_v6": {"no": "23", "name": "基础技巧", "hint": "落点 / 探头 / 二触攻 / 跳传背传 / 挑球假动作 / 高球上冲 / 配合"},
-	"Tutor03_Advanced_v6": {"no": "24", "name": "进阶技巧", "hint": "补扣 / 空摘调整攻 / 弹反 / 完美拦网"},
+	"Tutor01_BasicOps_v7": {"no": "22", "name": "基础操作", "hint": "移动 / 发球回位 / 张臂接一 / 普通拦网 / 规则"},
+	"Tutor02_BasicSkills_v7": {"no": "23", "name": "基础技巧", "hint": "落点 / 探头 / 二触攻 / 跳传背传 / 挑球假动作 / 高球上冲"},
+	"Tutor03_Advanced_v7": {"no": "24", "name": "进阶技巧", "hint": "补扣 / 摘拦网球 / 弹反 / 完美拦网"},
 }
 
 const GOLD := Color(1.0, 0.78, 0.24)
@@ -85,7 +85,7 @@ func run() -> void:
 	_build_hud()
 	_set_title()
 	_set_prompt("准备训练场。")
-	_set_meta("本地离线教学关（BetterTutorial 0.6.0）")
+	_set_meta("本地离线教学关（BetterTutorial 0.7.0）")
 	_v4_camera_begin()
 	await _sleep(0.25)
 	await _prepare_session()
@@ -97,11 +97,11 @@ func run() -> void:
 		# Automated mechanics lab only: prepare arena/HUD but run no station coroutine.
 		return
 	match level_id:
-		"Tutor01_BasicOps_v6":
+		"Tutor01_BasicOps_v7":
 			await _v4_run_basic_ops()
-		"Tutor02_BasicSkills_v6":
+		"Tutor02_BasicSkills_v7":
 			await _v4_run_basic_skills()
-		"Tutor03_Advanced_v6":
+		"Tutor03_Advanced_v7":
 			await _v4_run_advanced()
 		_:
 			await _finish(true)
@@ -3134,7 +3134,7 @@ func _v3_adv_putback() -> bool:
 	_bench_except(p)
 	_park_enemies()
 	_ball_stash()
-	_task_meta("站1 补扣", "第一板：跳起按 J")
+	_task_meta("站1 补扣（拦回直接攻）", "第一板：跳起按 J")
 	_set_prompt("第一板：蓄力跳，高点按 J。")
 	await _sleep(0.6)
 	while _alive():
@@ -3172,67 +3172,6 @@ func _v3_adv_putback() -> bool:
 		await _sleep(0.25)
 	return false
 
-
-func _v3_adv_air_adjust() -> bool:
-	var setter: Player = own[0]
-	var attacker: Player = own[2]
-	_bench_except(setter)
-	_park_enemies()
-	_ball_stash()
-	_task_meta("站2 空摘调整攻", "先空摘")
-	_set_prompt("空摘：跳起，空中按 K。")
-	await _sleep(0.6)
-	var picked := false
-	while _alive() and not picked:
-		_park_enemies()
-		_bench_except(setter)
-		_soft_reset(setter)
-		_place(setter, -300.0, -20.0, true, false)
-		_activate(setter)
-		await _frames(3)
-		_clear_events()
-		_hold_ball(Vector2(-300.0, -330.0), 1, Game.teams[1])
-		_release_on_dig = true
-		var f := 0
-		while _alive() and f < 260 and events["dig"].is_empty():
-			f += 1
-			await get_tree().process_frame
-		if not _alive():
-			return false
-		if not events["dig"].is_empty():
-			var e = events["dig"][0]
-			print("[BetterTutorial] AIR_PICK py=", int(float(e.get("py", setter.global_position.y))))
-			if e["p"] == setter and int(e["type"]) == 0 and float(e.get("py", setter.global_position.y)) < -50.0:
-				picked = true
-				await _flash("✓ 空摘", GOOD, 0.9)
-			else:
-				await _flash("跳起来，空中按 K。", WARN, 1.3)
-		else:
-			await _flash("跳起，空中按 K。", WARN, 1.2)
-		if not picked:
-			await _sleep(0.25)
-	if not _alive():
-		return false
-	await _sleep(0.25)
-	_task_meta("站2 空摘调整攻", "再打：调整攻")
-	_set_prompt("调整攻：再跳，高点按 J。")
-	while _alive():
-		await _wait_attack_ready(attacker)
-		var r: Dictionary = await _v3_attack_feed(attacker, -200.0, Vector2(-200.0, -260.0), 2, 720, true)
-		if not _alive():
-			return false
-		if r["ok"] and (int(r["type"]) in [1, 2] or bool(r.get("is_custom", false))) and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
-			await _flash("✓ 空摘调整攻成功", GOOD, 1.1)
-			return true
-		if r["kind"] == "dig":
-			await _flash("用 J 或 U 扣。", WARN, 1.2)
-		elif r["ok"]:
-			await _flash("出界，再收一点。", WARN, 1.3)
-		else:
-			await _flash("再跳，高点按 J。", WARN, 1.2)
-		await _wait_attack_ready(attacker)
-		await _sleep(0.25)
-	return false
 
 
 func _v3_adv_parry() -> bool:
@@ -3399,8 +3338,8 @@ func _v3_adv_perfect_block() -> bool:
 
 # ===========================================================================
 # 0.4.0 完整技巧补齐：新关卡 ID _v4；每关站点进度持久化（user:// mod 私有文件）
-# 22 发球后真实回位 + 两次发球；23 跳传/背传/挑球/假动作平快传/配合三球/低球调整；
-# 24 补扣明确脚本喂回、空摘改为真实第一触来球(对方)+第二触调整攻。
+# 22 张臂接一/发球回位等；23 跳传/背传/挑球/假动作平快传等（0.7.0 已取消旧配合三球站）；
+# 24 补扣=拦回球一触直接攻（脚本分段）；站2=摘拦网球（分段模拟拦回→跳起摘住→调整攻）。
 # 游戏内仍只显示短断言/动作指令。
 # ===========================================================================
 
@@ -3718,130 +3657,86 @@ func _v6_basic_serve_real() -> bool:
 	return _alive()
 
 
-func _v6_receive_set_real() -> bool:
-	# ---- Role A: human is the receiver (SubAtker). Real opponent AI serves;
-	# AI teammates hold their cover positions until the human's first touch,
-	# then take over as real AI setter/attacker; all opponents stay active. ----
-	var recv: Player = own[1]
+func _v7_receive_arm_real() -> bool:
+	# 0.7.0: 基础操作接发只教“张臂接一”. 玩家控制主攻 MainAtker 在原位
+	# 按官方防御键 S 张开双臂; 真实对手 AI 发球, 来球与玩家的 Defend 真实
+	# 碰撞被动弹起 -> 第一触成立 (不使用 K/上滑等传球类动作, 不做摘球).
+	# 之后才唤醒队友 AI 做第二触二传/后续进攻; 队友不抢第一触.
+	var recv: Player = own[2]
 	await _sleep(0.35)
-	var got_recv := false
-	while _alive() and not got_recv:
+	while _alive():
 		await _real22_rally_start(recv, false)
-		_task_meta("站4 接发与二传", "轮班：一传（队友自动二传/攻）")
-		_set_prompt("接发：按 K 把球垫高。")
-		var dig_mark: int = events["dig"].size()
+		_task_meta("站4 张臂接一", "主攻张臂接一 ｜ 队友自动二传/攻")
+		_set_prompt("张臂接一：按 S 张开双臂。")
+		var cmark: int = coll_log.size()
+		var arm_on := false
+		var got := false
+		var hit_kind := ""
 		var f := 0
-		while _alive() and f < 60 * 16:
+		while _alive() and f < 60 * 20:
 			f += 1
-			for i in range(dig_mark, events["dig"].size()):
-				var d = events["dig"][i]
-				if d["p"] == recv and int(d["type"]) == 0:
-					got_recv = true
+			if not arm_on:
+				if recv.is_defend or recv.defend.on:
+					arm_on = true
+					_set_prompt("张开双臂，接住来球。")
+				else:
+					for d in events["defend"]:
+						if d["p"] == recv and bool(d["value"]):
+							arm_on = true
+							_set_prompt("张开双臂，接住来球。")
+							break
+			for i in range(cmark, coll_log.size()):
+				var c = coll_log[i]
+				if c is Defend and c.player == recv:
+					got = true
+					hit_kind = "Defend"
 					break
-			if got_recv:
+				if c is PlayerColl and c.player == recv and recv.is_defend:
+					got = true
+					hit_kind = "ArmsBody"
+					break
+			if got:
 				break
-			if not fall_history.is_empty() and f > 30:
+			if not fall_history.is_empty() and f > 20:
 				break
+			if f == 300 and not arm_on:
+				_flash("先按 S 张开双臂。", WARN, 1.2)
 			await get_tree().process_frame
 		if not _alive():
 			return false
-		if not got_recv:
-			_flash("接发：按 K 把球垫高。", WARN, 1.2)
+		print("[BetterTutorial] ARM_RECEIVE arm_on=", arm_on, " got=", got, " hit=", hit_kind, " is_defend=", recv.is_defend, " c_collisions=", coll_log.size() - cmark)
+		if not got:
+			await _flash("张开双臂，迎住来球。", WARN, 1.25)
 			await _sleep(0.2)
-	if not got_recv:
-		return false
-	# human first touch happened; real AI teammates now take over the rally.
-	var after_dig: int = events["dig"].size()
-	var after_atk: int = events["atk"].size()
-	_real22_set_teammates_ai(true)
-	var followed := false
-	var ff := 0
-	while _alive() and ff < 60 * 8:
-		ff += 1
-		for i in range(after_dig, events["dig"].size()):
-			var d = events["dig"][i]
-			if d["p"] != recv and d["p"] is Player and d["p"].team == Game.teams[1]:
-				followed = true
-				break
-		for i in range(after_atk, events["atk"].size()):
-			var a = events["atk"][i]
-			if a["p"] != recv and a["p"] is Player and a["p"].team == Game.teams[1]:
-				followed = true
-				break
-		if followed:
-			break
-		await get_tree().process_frame
-	print("[BetterTutorial] REAL_RECV first_touch=true teammates_followed=", followed)
-	await _flash("✓ 一传垫起", GOOD, 0.9)
-	if not _alive():
-		return false
-	await _sleep(0.3)
-
-	# ---- Role B: rotation to SecondAtker (different player). Real opponents
-	# serve, real AI teammates receive first touch, human sets second touch,
-	# real AI attacker hits third touch, opponents try to defend/return. ----
-	var setter: Player = own[0]
-	await _real22_rally_start(setter, true)
-	_task_meta("站4 接发与二传", "轮班：二传（队友真实一传/攻）")
-	_set_prompt("二传：按 K 把球传高。")
-	var got_set := false
-	var attempts := 0
-	while _alive() and not got_set:
-		attempts += 1
-		if attempts > 1:
-			await _real22_rally_start(setter, true)
-			_task_meta("站4 接发与二传", "轮班：二传（队友真实一传/攻）")
-			_set_prompt("二传：按 K 把球传高。")
-		var mark_d: int = events["dig"].size()
-		var mate_first := false
+			continue
+		# 张臂真实碰球后才开队友 AI: 他们只做第二触及以后.
+		var d_idx: int = events["dig"].size()
+		var a_idx: int = events["atk"].size()
+		_real22_set_teammates_ai(true)
+		var followed := false
 		var f2 := 0
-		var cur_dig_idx := -1
-		while _alive() and f2 < 60 * 16:
+		while _alive() and f2 < 60 * 8:
 			f2 += 1
-			for i in range(mark_d, events["dig"].size()):
-				var d = events["dig"][i]
-				if d["p"] is Player and d["p"].team == Game.teams[1]:
-					if d["p"] != setter and int(d["type"]) == 0:
-						mate_first = true
-					elif d["p"] == setter and mate_first:
-						cur_dig_idx = i
-						got_set = true
-						break
-			if got_set:
-				break
-			if not fall_history.is_empty() and f2 > 40:
+			for i in range(d_idx, events["dig"].size()):
+				var d2 = events["dig"][i]
+				if d2["p"] != recv and d2["p"] is Player and d2["p"].team == Game.teams[1]:
+					followed = true
+					break
+			for i in range(a_idx, events["atk"].size()):
+				var a = events["atk"][i]
+				if a["p"] != recv and a["p"] is Player and a["p"].team == Game.teams[1]:
+					followed = true
+					break
+			if followed:
 				break
 			await get_tree().process_frame
-		if not _alive():
-			return false
-		if not got_set:
-			_flash("二传：按 K 把球传高。", WARN, 1.2)
-			await _sleep(0.2)
-	if not got_set:
-		return false
-	# verify real teammate third touch (attack or follow-up dig) after the set.
-	var a_mark: int = events["atk"].size()
-	var d_mark: int = events["dig"].size()
-	var third_touch := false
-	var f3 := 0
-	while _alive() and f3 < 60 * 8:
-		f3 += 1
-		for i in range(a_mark, events["atk"].size()):
-			var a = events["atk"][i]
-			if a["p"] != setter and a["p"] is Player and a["p"].team == Game.teams[1]:
-				third_touch = true
-				break
-		for i in range(d_mark, events["dig"].size()):
-			var d2 = events["dig"][i]
-			if d2["p"] != setter and d2["p"] is Player and d2["p"].team == Game.teams[1]:
-				third_touch = true
-				break
-		if third_touch:
-			break
-		await get_tree().process_frame
-	print("[BetterTutorial] REAL_SET second_touch=true teammate_third_touch=", third_touch, " attempts=", attempts)
-	await _flash("✓ 二传传高", GOOD, 1.0)
-	return _alive()
+		print("[BetterTutorial] ARM_RECEIVE_TEAM_FOLLOW followed=", followed)
+		await _flash("✓ 张臂接一", GOOD, 1.0)
+		if followed:
+			await _flash("✓ 队友接应", GOOD, 0.8)
+		await _sleep(0.25)
+		return _alive()
+	return false
 
 
 func _v6_normal_block_real() -> bool:
@@ -4008,40 +3903,56 @@ func core_place_real22(p: Player, x: float, y: float, is_cur: bool) -> void:
 		p.action_node.ai_enabled = true
 
 
-func _v6_three_touch_real() -> bool:
-	# Real 3v3 three-touch rally: opponents serve; the human receiver (SubAtker)
-	# makes touch 1; real AI teammates make touch 2 (set) and touch 3 (attack
-	# over the net); real opponents try to block/defend/return. Only touch 1 is
-	# performed by the human; teammates take over automatically after it.
-	var recv: Player = own[1]
+func _v7_three_touch_arm() -> bool:
+	# 0.7.0 站6: 张臂接一(被动碰球,不是摘球) -> 真实 AI 队友二传/进攻过网
+	# -> 真实 AI 对手防守; 全程玩家不做任何传球类第一触.
+	var recv: Player = own[2]
 	await _sleep(0.3)
 	while _alive():
 		await _real22_rally_start(recv, false)
-		_task_meta("站6 三拍过网", "轮班：一传（队友二传/攻手）")
-		_set_prompt("第一拍：按 K 把球垫高。")
-		var dig_mark: int = events["dig"].size()
+		_task_meta("站6 三拍过网", "张臂接一 → 队友二传/攻 → 对手防守")
+		_set_prompt("张臂接一：按 S 张开双臂。")
+		var cmark: int = coll_log.size()
+		var arm_on := false
 		var got := false
+		var hit_kind := ""
 		var f := 0
-		while _alive() and f < 60 * 16:
+		while _alive() and f < 60 * 20:
 			f += 1
-			for i in range(dig_mark, events["dig"].size()):
-				var d = events["dig"][i]
-				if d["p"] == recv and int(d["type"]) == 0:
+			if not arm_on:
+				if recv.is_defend or recv.defend.on:
+					arm_on = true
+					_set_prompt("张开双臂，接住来球。")
+				else:
+					for d in events["defend"]:
+						if d["p"] == recv and bool(d["value"]):
+							arm_on = true
+							_set_prompt("张开双臂，接住来球。")
+							break
+			for i in range(cmark, coll_log.size()):
+				var c = coll_log[i]
+				if c is Defend and c.player == recv:
 					got = true
+					hit_kind = "Defend"
+					break
+				if c is PlayerColl and c.player == recv and recv.is_defend:
+					got = true
+					hit_kind = "ArmsBody"
 					break
 			if got:
 				break
-			if not fall_history.is_empty() and f > 30:
+			if not fall_history.is_empty() and f > 20:
 				break
+			if f == 300 and not arm_on:
+				_flash("先按 S 张开双臂。", WARN, 1.2)
 			await get_tree().process_frame
 		if not _alive():
 			return false
 		if not got:
-			await _flash("第一拍：按 K 把球垫高。", WARN, 1.2)
+			await _flash("张开双臂，迎住来球。", WARN, 1.25)
 			await _sleep(0.2)
 			continue
-		await _flash("✓ 一传垫起", GOOD, 0.75)
-		# Enable real AI teammates; track native events for touches 2 and 3.
+		# 张臂第一触已真实发生; 唤醒真实 AI 队友完成二传+第三拍进攻.
 		var d_idx: int = events["dig"].size()
 		var a_idx: int = events["atk"].size()
 		_real22_set_teammates_ai(true)
@@ -4049,22 +3960,22 @@ func _v6_three_touch_real() -> bool:
 		var own_attacked := false
 		var enemy_digs_at_attack := 0
 		var crossed := false
-		var third_by := ""
+		var last_by := ""
 		var f2 := 0
-		while _alive() and f2 < 60 * 12:
+		while _alive() and f2 < 60 * 14:
 			f2 += 1
 			for i in range(d_idx, events["dig"].size()):
 				var d2 = events["dig"][i]
 				if d2["p"] != recv and d2["p"] is Player and d2["p"].team == Game.teams[1]:
 					follow_touches += 1
-					third_by = d2["p"].player_name + "/dig" + str(int(d2["type"]))
+					last_by = d2["p"].player_name + "/dig" + str(int(d2["type"]))
 			d_idx = events["dig"].size()
 			for i in range(a_idx, events["atk"].size()):
 				var a = events["atk"][i]
 				if a["p"] != recv and a["p"] is Player and a["p"].team == Game.teams[1]:
 					follow_touches += 1
 					own_attacked = true
-					third_by = a["p"].player_name + "/atk" + str(int(a["type"]))
+					last_by = a["p"].player_name + "/atk" + str(int(a["type"]))
 					var edc := 0
 					for de in events["dig"]:
 						if de["p"] is Player and de["p"].team == Game.teams[2]:
@@ -4072,8 +3983,6 @@ func _v6_three_touch_real() -> bool:
 					enemy_digs_at_attack = edc
 			a_idx = events["atk"].size()
 			if own_attacked:
-				# attack crossed the net if the ball is in opponent half or an
-				# opponent already touched it after our attack.
 				if is_instance_valid(ball) and ball.global_position.x > 25.0:
 					crossed = true
 				if not crossed:
@@ -4088,10 +3997,9 @@ func _v6_three_touch_real() -> bool:
 			if not fall_history.is_empty() and f2 > 20 and not own_attacked:
 				break
 			await get_tree().process_frame
-		print("[BetterTutorial] REAL_THREE touches_by_team_mates=", follow_touches, " own_attacked=", own_attacked, " crossed=", crossed, " last=", third_by)
+		print("[BetterTutorial] ARM_THREE hit=", hit_kind, " touches_by_team_mates=", follow_touches, " own_attacked=", own_attacked, " crossed=", crossed, " last=", last_by)
 		if own_attacked and crossed and follow_touches >= 2:
 			await _flash("✓ 三拍过网", GOOD, 1.1)
-			# give the real opponent defence/return a moment to visibly respond
 			var wf := 0
 			while _alive() and wf < 90 and fall_history.is_empty():
 				wf += 1
@@ -4141,6 +4049,11 @@ func _v6_rules_real() -> bool:
 	return _alive()
 
 
+# Legacy unused runner helper kept as a thin forwarder for parse compatibility.
+func _v3_adv_air_adjust() -> bool:
+	return await _v4_adv_air_adjust()
+
+
 func _v4_run_basic_ops() -> void:
 	var start := await _v4_common_start(7, "七站全过，才算通关。", "22 基础操作")
 	if not _alive():
@@ -4155,11 +4068,11 @@ func _v4_run_basic_ops() -> void:
 			2:
 				ok = await _v6_basic_serve_real()
 			3:
-				ok = await _v6_receive_set_real()
+				ok = await _v7_receive_arm_real()
 			4:
 				ok = await _v6_normal_block_real()
 			5:
-				ok = await _v6_three_touch_real()
+				ok = await _v7_three_touch_arm()
 			6:
 				ok = await _v6_rules_real()
 		if not _alive() or not ok:
@@ -4231,8 +4144,8 @@ func _v4_basic_serve_return() -> bool:
 
 # ------------------------- 23 基础技巧 v4（10 站） -------------------------
 func _v4_run_basic_skills() -> void:
-	var total := 10
-	var start := await _v4_common_start(total, "十站全过，才算通关。", "23 基础技巧")
+	var total := 9
+	var start := await _v4_common_start(total, "九站全过，才算通关。", "23 基础技巧")
 	if not _alive():
 		return
 	for i in range(start, total):
@@ -4256,8 +4169,6 @@ func _v4_run_basic_skills() -> void:
 				ok = await _v4_skill_lob()
 			8:
 				ok = await _v4_skill_fake_pass()
-			9:
-				ok = await _v4_skill_coop_multi()
 		if not _alive() or not ok:
 			return
 		await _v4_common_finish(i, "")
@@ -4388,7 +4299,7 @@ func _v4_skill_lob() -> bool:
 			if env["control"] == "button" and env["aim"] == "free" and dg["p"] == p and int(dg["type"]) == 2:
 				await _flash("✓ 挑球成功", GOOD, 1.1)
 				return true
-			await _flash("用 U 挑球，不用垫球键。", WARN, 1.4)
+			await _flash("用 U 挑球，不用慢传键。", WARN, 1.4)
 		else:
 			await _flash("跳起高点，按住 Ctrl 按 U。", WARN, 1.3)
 		await _wait_attack_ready(p)
@@ -4440,7 +4351,7 @@ func _v4_skill_fake_pass() -> bool:
 			if env["control"] == "button" and env["aim"] == "free" and dg["p"] == p and int(dg["type"]) == 1:
 				await _flash("✓ 假动作成功", GOOD, 1.1)
 				return true
-			await _flash("用 J 平快传，不用垫球键。", WARN, 1.4)
+			await _flash("用 J 平快传，不用慢传键。", WARN, 1.4)
 		else:
 			await _flash("跳起高点，按住 Ctrl 按 J。", WARN, 1.3)
 		await _wait_attack_ready(p)
@@ -4448,148 +4359,7 @@ func _v4_skill_fake_pass() -> bool:
 	return false
 
 
-func _v4_skill_coop_multi() -> bool:
-	var p: Player = own[1]
-	var mate: Player = own[0]
-	_bench_except(p)
-	_park_enemies()
-	_ball_stash()
-	_task_meta("站10 配合三球", "第一球：队友的球")
-	# ---- ball 1: teammate's ball: do not steal (S defend), mate digs (K) ----
-	await _sleep(0.4)
-	while _alive():
-		_park_enemies()
-		_bench_except(p)
-		_soft_reset(p)
-		_place(p, -400.0, -20.0, true, false)
-		_activate(p)
-		await _frames(3)
-		_clear_events()
-		_set_prompt("队友的球：按 S 张臂。")
-		var f := 0
-		var armed := false
-		while _alive() and f < 600 and not armed:
-			for e in events["defend"]:
-				if e["p"] == p and bool(e["value"]):
-					armed = true
-			f += 1
-			if not armed:
-				await get_tree().process_frame
-		if not _alive():
-			return false
-		if not armed:
-			await _flash("按 S 张臂让开。", WARN, 1.2)
-			continue
-		await _flash("✓ 不抢", GOOD, 0.7)
-		break
-	if not _alive():
-		return false
-	while _alive():
-		_bench_except(mate)
-		_park_enemies()
-		_soft_reset(mate)
-		_place(mate, -260.0, -20.0, true, false)
-		_activate(mate)
-		await _frames(3)
-		_clear_events()
-		_set_prompt("队友自动接球。")
-		_hold_ball(mate.global_position + Vector2(30.0, -55.0), 0, Game.teams[1])
-		_release_on_dig = true
-		await _frames(2)
-		# Native Defend dig executed by the teammate role (auto-assistant).
-		mate.dig_rpc(Player.DigType.Defend)
-		var f := 0
-		var got := false
-		while _alive() and f < 720 and events["dig"].is_empty():
-			f += 1
-			await get_tree().process_frame
-		if not _alive():
-			return false
-		if not events["dig"].is_empty() and events["dig"][0]["p"] == mate and int(events["dig"][0]["type"]) == 0:
-			got = true
-			await _flash("✓ 队友自动接起", GOOD, 0.9)
-			break
-		await _sleep(0.15)
-	await _sleep(0.25)
-	# ---- ball 2: your ball: K dig ----
-	_task_meta("站10 配合三球", "第二球：你的球")
-	while _alive():
-		_park_enemies()
-		_bench_except(p)
-		_soft_reset(p)
-		_place(p, -300.0, -20.0, true, false)
-		_activate(p)
-		await _frames(3)
-		_clear_events()
-		_set_prompt("你的球：按 K 垫高。")
-		_hold_ball(p.global_position + Vector2(30.0, -55.0), 0, Game.teams[1])
-		_release_on_dig = true
-		var f := 0
-		var got := false
-		while _alive() and f < 720 and events["dig"].is_empty():
-			f += 1
-			await get_tree().process_frame
-		if not _alive():
-			return false
-		if not events["dig"].is_empty() and events["dig"][0]["p"] == p and int(events["dig"][0]["type"]) == 0:
-			got = true
-			await _flash("✓ 第二球：你接", GOOD, 0.9)
-			break
-		await _flash("按 K 垫高。", WARN, 1.1)
-		await _sleep(0.2)
-	await _sleep(0.25)
-	# ---- ball 3: cover position: retreat left, then dig the rebound ----
-	_task_meta("站10 配合三球", "第三球：保护站位")
-	while _alive():
-		_park_enemies()
-		_bench_except(p)
-		_soft_reset(p)
-		_place(p, -180.0, -20.0, true, false)
-		_activate(p)
-		await _frames(3)
-		_clear_events()
-		_set_prompt("保护站位：按住 A 退到后场。")
-		var f := 0
-		var moved := false
-		while _alive() and f < 720:
-			if p.global_position.x < -430.0:
-				moved = true
-				break
-			f += 1
-			await get_tree().process_frame
-		if not _alive():
-			return false
-		if not moved:
-			await _flash("按住 A 退到后场。", WARN, 1.2)
-			continue
-		break
-	await _flash("✓ 退到保护位", GOOD, 0.7)
-	while _alive():
-		_bench_except(p)
-		_park_enemies()
-		_soft_reset(p)
-		_activate(p)
-		_clear_events()
-		_set_prompt("保护救球：按 K 垫起。")
-		_hold_ball(p.global_position + Vector2(-24.0, -58.0), 0, Game.teams[2], enemy[0])
-		_release_on_dig = true
-		var f := 0
-		var got := false
-		while _alive() and f < 720 and events["dig"].is_empty():
-			f += 1
-			await get_tree().process_frame
-		if not _alive():
-			return false
-		if not events["dig"].is_empty() and events["dig"][0]["p"] == p and int(events["dig"][0]["type"]) == 0:
-			got = true
-			await _flash("✓ 第三球：保护救起", GOOD, 1.1)
-			return true
-		await _flash("按 K 垫起。", WARN, 1.1)
-		await _sleep(0.2)
-	return false
 
-
-# ------------------------- 24 进阶技巧 v4（4 站） -------------------------
 func _v4_run_advanced() -> void:
 	var start := await _v4_common_start(4, "四站全过，才算通关。", "24 进阶技巧")
 	if not _alive():
@@ -4636,9 +4406,9 @@ func _v4_adv_putback() -> bool:
 			await _flash("蓄力跳，高点按 J。", WARN, 1.2)
 		await _wait_attack_ready(p)
 		await _sleep(0.25)
-	await _flash("被拦回了！（脚本喂回）", WARN, 1.0)
+	await _flash("被拦回了！（分段喂回）", WARN, 1.0)
 	await _sleep(0.25)
-	_task_meta("站1 补扣", "脚本喂回 → 再跳按 J")
+	_task_meta("站1 补扣（拦回直接攻）", "分段喂回 → 再跳按 J")
 	_set_prompt("补扣：再跳，高点按 J。")
 	while _alive():
 		await _wait_attack_ready(p)
@@ -4665,8 +4435,14 @@ func _v4_adv_air_adjust() -> bool:
 	_bench_except(setter)
 	_park_enemies()
 	_ball_stash()
-	_task_meta("站2 空摘调整攻", "轮班：二传空摘")
-	_set_prompt("空摘：跳起，空中按 K。")
+	# 0.7.0: the ONLY pick-up lesson in the course is here — 摘拦网球（反拦网）.
+	# Source of the ball: our attack was blocked back into our court. First
+	# touch: jump and pick it with the pass-type action (K = DefendDig, 慢传);
+	# second touch: adjust attack back over (J). Implementation note: 0.72.10
+	# teaching rig uses two segmented held-ball feeds (not one continuous
+	# physics rally); the HUD/meta/README state 分段 honestly.
+	_task_meta("站2 摘拦网球（反拦网）", "第一下：跳起，空中按 K 摘住")
+	_set_prompt("摘拦网球：对方拦回来的球，跳起按 K 摘住。")
 	await _sleep(0.6)
 	var picked := false
 	while _alive() and not picked:
@@ -4677,7 +4453,8 @@ func _v4_adv_air_adjust() -> bool:
 		_activate(setter)
 		await _frames(3)
 		_clear_events()
-		# 真实第一触来球：对方发/扣来的高球（belonging=对方, hit_times=0, shooter=对方）
+		# 模拟“对方拦回”：分段喂一颗对方归属、第一触的高球（belonging=对方,
+		# hit_times=0, shooter=对方）；本站在此明确为摘拦网球反拦网教学。
 		_hold_ball(Vector2(-300.0, -330.0), 0, Game.teams[2], enemy[0])
 		_release_on_dig = true
 		var f := 0
@@ -4691,26 +4468,26 @@ func _v4_adv_air_adjust() -> bool:
 			print("[BetterTutorial] AIR_PICK_FIRST type=", int(e["type"]), " py=", int(float(e.get("py", -20.0))))
 			if e["p"] == setter and int(e["type"]) == 0 and float(e.get("py", -20.0)) < -50.0:
 				picked = true
-				await _flash("✓ 空摘", GOOD, 0.9)
+				await _flash("✓ 摘住拦回球", GOOD, 0.9)
 			else:
-				await _flash("跳起来，空中按 K。", WARN, 1.3)
+				await _flash("跳起来，空中按 K 摘住。", WARN, 1.3)
 		else:
-			await _flash("跳起，空中按 K。", WARN, 1.2)
+			await _flash("跳起，空中按 K 摘住。", WARN, 1.2)
 		if not picked:
 			await _sleep(0.25)
 	if not _alive():
 		return false
 	await _sleep(0.25)
-	_task_meta("站2 空摘调整攻", "轮班：主攻调整攻（分段）")
-	_set_prompt("调整攻：再跳，高点按 J。")
+	_task_meta("站2 摘拦网球（反拦网）", "第二下：再跳按 J 调整攻（分段）")
+	_set_prompt("调整攻：再跳，高点按 J 把球打回去。")
 	while _alive():
 		await _wait_attack_ready(attacker)
-		# 空摘一触后，主攻手第二触直接打：hit_times=1（教学校验）
+		# 摘住第一触后，主攻第二触调整攻：hit_times=1（分段教学校验）
 		var r: Dictionary = await _v3_attack_feed(attacker, -200.0, Vector2(-200.0, -260.0), 1, 720, true)
 		if not _alive():
 			return false
 		if r["ok"] and (int(r["type"]) in [1, 2] or bool(r.get("is_custom", false))) and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
-			await _flash("✓ 空摘调整攻成功", GOOD, 1.1)
+			await _flash("✓ 摘拦网球调整攻成功", GOOD, 1.1)
 			return true
 		if r["kind"] == "dig":
 			await _flash("用 J 或 U 扣。", WARN, 1.2)
@@ -4862,28 +4639,21 @@ func _bt_touch_rules() -> Dictionary:
 		"空中按住 W，再按 Shift。": ["摇杆向上推，点「冲刺」。", "空中向上双击左侧摇杆。", "摇杆向上+冲刺键。"],
 		"按住 W 再按 Shift。": ["摇杆向上推，再点冲刺。", "空中向上双击摇杆。", "摇杆向上+冲刺键。"],
 		"发球：K 抛球 → 蓄力跳 → D 追球 → J。": ["上键抛球→轮盘左键蓄力跳→右推追球→右滑摇杆。", "向上长滑抛球→按住右屏蓄力跳→右滑追球击球。", "抛球键→蓄力跳→右移→轻击。"],
+"张臂接一：按 S 张开双臂。": ["张臂接一：点轮盘下键张开双臂。", "张臂接一：右侧向下滑张开双臂。", "张臂接一：按防守键张开双臂。"],
+"先按 S 张开双臂。": ["先点轮盘下键张开双臂。", "先右侧向下滑张开双臂。", "先按防守键张开双臂。"],
+"摘拦网球：对方拦回来的球，跳起按 K 摘住。": ["摘拦网球：对方拦回来的球，跳起点上方传球键摘住。", "摘拦网球：对方拦回来的球，跳起向上长滑摘住。", "摘拦网球：对方拦回来的球，跳起按慢传键摘住。"],
+"跳起来，空中按 K 摘住。": ["跳起来，空中点上方传球键摘住。", "跳起来，空中向上长滑摘住。", "跳起来，空中按慢传键摘住。"],
+"跳起，空中按 K 摘住。": ["跳起，空中点上方传球键摘住。", "跳起，空中向上长滑摘住。", "跳起，空中按慢传键摘住。"],
+"调整攻：再跳，高点按 J 把球打回去。": ["调整攻：再跳，高点向右滑摇杆把球打回去。", "调整攻：再跳，高点向右滑把球打回去。", "调整攻：再跳，高点按轻击把球打回去。"],
 		"发完回位：按住 A 后退。": ["发完回位：摇杆向左后退。", "发完回位：摇杆向左后退。", "发完回位：摇杆向左后退。"],
 		"先按 K 抛球。": ["先点轮盘上键抛球。", "先向上长滑抛球。", "先按抛球键。"],
-		"接发：按 K 把球垫高。": ["接发：点轮盘上方传球键。", "接发：右侧向上长滑。", "接发：按垫高键。"],
-		"用 K 垫高。": ["点上方传球键。", "右侧向上长滑。", "按垫高键。"],
-		"按 K 垫高。": ["点上方传球键。", "右侧向上长滑。", "按垫高键。"],
-		"二传：按 K 把球传高。": ["二传：点轮盘上方传球键。", "二传：右侧向上长滑。", "二传：按垫高键。"],
-		"用 K 把球传高。": ["点上方传球键传高。", "右侧向上长滑传高。", "按垫高键传球。"],
 		"按 S 张臂。": ["点轮盘下键张臂。", "右侧向下滑张臂。", "按防守键张臂。"],
 		"按 S 张臂让开。": ["点轮盘下键张臂让开。", "右侧向下滑让开。", "按防守键让开。"],
 		"起跳拦球：按住空格，松手起跳。": ["起跳拦球：按住轮盘左键，松开跳。", "起跳拦球：按住右侧屏幕，松开跳。", "起跳拦球：按住跳跃键，松开跳。"],
-		"第一拍：按 K 把球垫高。": ["第一拍：点上方传球键垫高。", "第一拍：右侧向上长滑垫高。", "第一拍：按垫高键。"],
-		"第一拍：用 K 垫高。": ["第一拍：点上方传球键。", "第一拍：右侧向上长滑。", "第一拍：按垫高键。"],
-		"第一拍：K 垫高": ["第一拍：上方键垫高", "第一拍：向上长滑垫高", "第一拍：垫高键"],
-		"第二拍：按 K 把球传高。": ["第二拍：点上方传球键传高。", "第二拍：右侧向上长滑传高。", "第二拍：按垫高键。"],
-		"第二拍：用 K 传高。": ["第二拍：点上方传球键。", "第二拍：右侧向上长滑。", "第二拍：按垫高键。"],
-		"第二拍：K 传高": ["第二拍：上方键传高", "第二拍：向上长滑传高", "第二拍：垫高键"],
-		"按 K 传高。": ["点上方传球键传高。", "右侧向上长滑。", "按垫高键。"],
 		"第三拍：蓄力跳，高点按 J 过网。": ["第三拍：蓄力跳，高点向右滑摇杆。", "第三拍：蓄力跳，高点右侧向右滑。", "第三拍：蓄力跳，高点按轻击。"],
 		"第三拍：J 平扣过网": ["第三拍：轻击过网", "第三拍：右滑过网", "第三拍：轻击过网"],
 		"第三拍用 J 平扣。": ["第三拍向右滑摇杆平扣。", "第三拍右侧向右滑。", "第三拍按轻击。"],
 		"用 J 平扣过网。": ["向右滑摇杆平扣过网。", "右侧向右滑过网。", "按轻击过网。"],
-		"第三拍按 J，不用 K。": ["第三拍向右滑，不用传球。", "第三拍向右滑，不用上滑。", "第三拍按轻击，不用垫高键。"],
 		"起跳，高点按 J。": ["起跳，高点向右滑。", "起跳，高点向右滑。", "起跳，高点按轻击。"],
 		"发球到深区：K → 蓄力跳 → D → J。": ["上键抛球→蓄力跳→右推→右滑摇杆。", "向上长滑→右屏蓄力跳→右滑追球击球。", "抛球键→蓄力跳→右移→轻击。"],
 		"J 平扣：蓄力跳，高点按 J。": ["平扣：蓄力跳，高点向右滑摇杆。", "平扣：蓄力跳，高点向右滑。", "平扣：蓄力跳，高点按轻击。"],
@@ -4895,16 +4665,15 @@ func _bt_touch_rules() -> Dictionary:
 		"高点按 U 钉地板。": ["高点向右下滑摇杆。", "高点右侧向右下滑。", "高点按重击。"],
 		"再 U 压前": ["再右下滑压前", "再右下滑压前", "再重击压前"],
 		"探头：蓄力跳，高点按 J。": ["探头：蓄力跳，高点向右滑摇杆。", "探头：蓄力跳，高点向右滑。", "探头：蓄力跳，高点按轻击。"],
-		"用 J 或 U 扣，不用 K。": ["向右或右下滑摇杆扣。", "向右或右下滑扣。", "按轻击或重击，不用垫高。"],
+		"用 J 或 U 扣，不用 K。": ["向右或右下滑摇杆扣。", "向右或右下滑扣。", "按轻击或重击，不用慢传。"],
 		"高点按 J 扣下去。": ["高点向右滑扣下去。", "高点向右滑扣下去。", "高点按轻击扣下去。"],
 		"用 J 或 U 扣。": ["向右或右下斜滑扣。", "向右或右下滑扣。", "按轻击或重击。"],
 		"二触攻：跳起按 J 过网。": ["二触攻：跳起向右滑摇杆。", "二触攻：跳起向右滑。", "二触攻：跳起按轻击。"],
 		"高球：跳 → W+Shift 上冲 → J。": ["高球：跳→摇杆向上+冲刺→向右滑摇杆。", "高球：跳→上冲→右滑。", "高球：跳→上冲→轻击。"],
 		"跳起，W+Shift 上冲够球。": ["摇杆向上+冲刺够球。", "空中向上双击摇杆够球。", "上方向+冲刺键够球。"],
-		"跳传：跳起，空中按 K。": ["跳传：轮盘左键跳，空中点传球键。", "跳传：右屏跳，空中向上长滑。", "跳传：跳跃后按垫高键。"],
-		"跳起，空中按 K。": ["跳起，空中点上方传球键。", "跳起，空中向上长滑。", "跳起，空中按垫高键。"],
-		"跳起来，空中按 K。": ["跳起来，空中点上方传球键。", "跳起来，空中向上长滑。", "跳起来，空中按垫高键。"],
-		"空摘：跳起，空中按 K。": ["空摘：跳起，空中点上方传球键。", "空摘：跳起，空中向上长滑。", "空摘：跳起，空中按垫高键。"],
+		"跳传：跳起，空中按 K。": ["跳传：轮盘左键跳，空中点传球键。", "跳传：右屏跳，空中向上长滑。", "跳传：跳跃后按慢传键。"],
+		"跳起，空中按 K。": ["跳起，空中点上方传球键。", "跳起，空中向上长滑。", "跳起，空中按慢传键。"],
+		"跳起来，空中按 K。": ["跳起来，空中点上方传球键。", "跳起来，空中向上长滑。", "跳起来，空中按慢传键。"],
 		"第一板：蓄力跳，高点按 J。": ["第一板：蓄力跳，高点向右滑摇杆。", "第一板：蓄力跳，高点向右滑。", "第一板：蓄力跳，高点按轻击。"],
 		"按 J 扣出去。": ["向右滑摇杆扣出去。", "右侧向右滑扣出去。", "按轻击扣出去。"],
 		"蓄力跳，高点按 J。": ["蓄力跳，高点向右滑。", "蓄力跳，高点向右滑。", "蓄力跳，高点按轻击。"],
@@ -4914,7 +4683,7 @@ func _bt_touch_rules() -> Dictionary:
 		"调整攻：再跳，高点按 J。": ["调整攻：再跳，高点向右滑摇杆。", "调整攻：再跳，高点向右滑。", "调整攻：再跳，高点按轻击。"],
 		"正常速度考核：蓄力跳，高点按 J。": ["正常速度考核：蓄力跳，高点向右滑。", "正常速度考核：蓄力跳，高点向右滑。", "正常速度考核：蓄力跳，高点按轻击。"],
 		"慢动作：看准来球，高点按 J。": ["慢动作：看准来球，高点向右滑。", "慢动作：看准来球，高点向右滑。", "慢动作：看准来球，高点按轻击。"],
-		"用 J 顶回去，不用 K。": ["向右滑顶回去，不用传球。", "向右滑顶回去，不用上滑。", "按轻击顶回去，不用垫高。"],
+		"用 J 顶回去，不用 K。": ["向右滑顶回去，不用传球。", "向右滑顶回去，不用上滑。", "按轻击顶回去，不用慢传。"],
 		"高点按 J 顶回去。": ["高点向右滑顶回去。", "高点向右滑顶回去。", "高点按轻击顶回去。"],
 		"脚本喂回 → 再跳按 J": ["脚本喂回 → 再跳右滑", "脚本喂回 → 再跳右滑", "脚本喂回 → 再跳轻击"],
 		"正常速度考核：蓄力跳，空中按技能键 R。": ["正常速度考核：蓄力跳，空中点技能键。", "正常速度考核：蓄力跳，空中向左下滑。", "正常速度考核：蓄力跳，空中按技能键。"],
@@ -4928,24 +4697,19 @@ func _bt_touch_rules() -> Dictionary:
 		"蓄力跳 → 空中技能键 R": ["蓄力跳 → 空中技能键", "蓄力跳 → 空中向左下滑", "蓄力跳 → 空中技能键"],
 		"蓄力跳 → 跳跃键或 R": ["蓄力跳 → 跳跃键或技能", "蓄力跳 → 右屏或左下滑", "蓄力跳 → 跳跃或技能"],
 		"蓄力跳 → 空中跳跃键": ["蓄力跳 → 空中跳跃键", "蓄力跳 → 空中再点右屏", "蓄力跳 → 空中跳跃键"],
-		"队友的球：按 S 张臂。": ["队友的球：点轮盘下键张臂。", "队友的球：右侧向下滑张臂。", "队友的球：按防守键张臂。"],
-		"队友接球：按 K 垫高。": ["队友接球：点上方传球键。", "队友接球：右侧向上长滑。", "队友接球：按垫高键。"],
-		"你的球：按 K 垫高。": ["你的球：点上方传球键。", "你的球：右侧向上长滑。", "你的球：按垫高键。"],
 		"保护站位：按住 A 退到后场。": ["保护站位：摇杆向左退到后场。", "保护站位：摇杆向左退到后场。", "保护站位：摇杆向左退到后场。"],
 		"按住 A 退到后场。": ["摇杆向左退到后场。", "摇杆向左退到后场。", "摇杆向左退到后场。"],
-		"保护救球：按 K 垫起。": ["保护救球：点上方传球键垫起。", "保护救球：右侧向上长滑。", "保护救球：按垫高键。"],
-		"按 K 垫起。": ["点上方传球键垫起。", "右侧向上长滑。", "按垫高键。"],
 		"对按 1 · 错按 2": ["点下方「对」或「错」", "点下方「对」或「错」", "选下方「对」或「错」"],
-		"背传：按住 Ctrl，再按 K。": ["背传替代：点轮盘快传键前传。", "背传：右侧向左上长滑。", "背传：取消键+垫高键。"],
-		"按住 Ctrl 再按 K。": ["点轮盘快传键。", "右侧向左上长滑。", "取消键+垫高键。"],
-		"按住 Ctrl，再按 K。": ["按住快传键。", "右侧向左上长滑。", "取消键+垫高键。"],
+		"背传：按住 Ctrl，再按 K。": ["背传替代：点轮盘快传键前传。", "背传：右侧向左上长滑。", "背传：取消键+慢传键。"],
+		"按住 Ctrl 再按 K。": ["点轮盘快传键。", "右侧向左上长滑。", "取消键+慢传键。"],
+		"按住 Ctrl，再按 K。": ["按住快传键。", "右侧向左上长滑。", "取消键+慢传键。"],
 		"挑球：按住 Ctrl，再按 U。": ["挑球：跳起，右侧摇杆向上直拖。", "挑球：跳起，先右下再拖右上松手。", "挑球：取消键+重击键。"],
 		"按住 Ctrl 再按 U。": ["摇杆向上直拖。", "先右下再拖右上松手。", "取消键+重击键。"],
-		"用 U 挑球，不用垫球键。": ["摇杆向上直拖挑高。", "先右下再拖右上挑高。", "取消键+重击键挑高。"],
+		"用 U 挑球，不用慢传键。": ["摇杆向上直拖挑高。", "先右下再拖右上挑高。", "取消键+重击键挑高。"],
 		"跳起高点，按住 Ctrl 按 U。": ["跳起高点，摇杆向上直拖。", "跳起高点，先右下再拖右上。", "跳起高点，取消键+重击键。"],
 		"假动作：按住 Ctrl，再按 J。": ["假动作：跳起，摇杆向右上斜拖。", "假动作：跳起，先右下再拖直上松手。", "假动作：取消键+轻击键。"],
 		"按住 Ctrl 再按 J。": ["摇杆向右上斜拖。", "先右下再拖直上松手。", "取消键+轻击键。"],
-		"用 J 平快传，不用垫球键。": ["摇杆向右上斜拖传平快球。", "先右下再拖直上松手。", "取消键+轻击键。"],
+		"用 J 平快传，不用慢传键。": ["摇杆向右上斜拖传平快球。", "先右下再拖直上松手。", "取消键+轻击键。"],
 		"跳起高点，按住 Ctrl 按 J。": ["跳起高点，摇杆向右上斜拖。", "跳起高点，先右下再拖直上。", "跳起高点，取消键+轻击键。"],
 	}
 
@@ -4966,7 +4730,7 @@ func _bt_render_touch(text: String, env: Dictionary) -> String:
 				return "挑球替代：点轮盘上方垫高键起高球。"
 			"按住 Ctrl 再按 U。":
 				return "点轮盘上方垫高键起高球。"
-			"用 U 挑球，不用垫球键。":
+			"用 U 挑球，不用慢传键。":
 				return "点轮盘上方垫高键起高球。"
 			"跳起高点，按住 Ctrl 按 U。":
 				return "跳起高点，点轮盘上方垫高键。"
@@ -4975,7 +4739,7 @@ func _bt_render_touch(text: String, env: Dictionary) -> String:
 				return "假动作替代：点轮盘快传键。"
 			"按住 Ctrl 再按 J。":
 				return "点轮盘快传键。"
-			"用 J 平快传，不用垫球键。":
+			"用 J 平快传，不用慢传键。":
 				return "点轮盘快传键平快传。"
 			"跳起高点，按住 Ctrl 按 J。":
 				return "跳起高点，点轮盘快传键。"
