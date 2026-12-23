@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.0 — 2026-12-23（张臂接一；23 九站零摘球；24 唯一摘拦网球）
+
+- **版本/ID**：0.7.0，三关改 `_v7`（仍3张新卡/24关；22=7站、23=**9站**、24=4站）；旧 `_v6` 六文件从包/仓库/镜像退休，0.1–0.6 全部旧星 inert。
+- **术语定稿**：摘球＝用传球类动作做第一触（地面摘＝地面第一触传球；空摘＝空中第一触传球）；张臂（Defend 被动碰球）、拦网、弹反、挑球、一触直接攻不是摘球；二传＝第二触传球不是摘球。摘球只作反拦网技术，唯一摘球教学在 24 站2「摘拦网球（反拦网）」。K=`DefendDig`=慢传；I=`AtkDig`=垫高；不再把 K 写垫高/垫球。
+- **0.6 误点清理**：删除旧 22-4“接发：按 K 把球垫高/轮班一传”+玩家二传轮班；删除旧 22-6“第一拍：按 K 把球垫高/轮班一传”；删除旧触控规则“接发/按K …→右侧向上长滑/上方传球键/垫高键”；23 原站10“配合三球”（第一球 S 后隐藏队友自动 dig_rpc；第二球“你的球：按 K 垫高。”玩家地面摘；第三球“保护救球：按 K 垫起。”玩家救球）**整站取消**：`_v4_skill_coop_multi` 实现/触控规则/提示全部删除，23 进度改 n/9、开场“九站全过”，S9 假动作后直接通关，无 S10。23 挑球/假动作失败提示改“不用慢传键”；K 的手柄映射改“慢传键”。旧 `_v3_adv_air_adjust` 空摘函数移除（保留 `_v4_adv_air_adjust` 改造为摘拦网球）。
+- **22 接发改张臂接一**：`_v7_receive_arm_real`：真实 3v3；对手 AI 发球（static_team=team2;next_round）；人类 cur=MainAtker（主攻接应位）按 S/官方 Defend 张臂 `is_defend=true`，来球真实撞 `Defend` 碰撞体（`coll_log`含 `Defend.player==cur`）弹起即接一；之后才唤醒真实 AI 队友二传/后续进攻；无玩家 K/上滑/传球键，无二传轮班。`ARM_RECEIVE arm_on=true got=true hit=Defend is_defend=true c_collisions=2`、`ARM_RECEIVE_TEAM_FOLLOW followed=true`。站6 `_v7_three_touch_arm`：同一张臂接一做第一触→真实 AI 队友二传+第三拍进攻过网→真实对手防守；`ARM_THREE hit=Defend touches_by_team_mates=2 own_attacked=true crossed=true last=SubAtker/atk2`。站3 真实发球回合/站5 真实对手跳扣拦网/站7问答满编保留。HUD：站4“站4 张臂接一｜主攻张臂接一｜队友自动二传/攻”；“张臂接一：按 S 张开双臂。”→手机按键“点轮盘下键张开双臂。”/箭头“右侧向下滑张开双臂。”/手柄“按防守键张开双臂。”；张臂后“张开双臂，接住来球。”；✓“张臂接一”“队友接应”；失败“先按 S 张开双臂。”“张开双臂，迎住来球。”。
+- **23 最终 9 站零摘球**：1 发球落点；2 扣球两条线；3 探头·一触攻（直接攻不是摘球）；4 二触攻；5 高球上冲攻；6 跳传（空中 K=慢传，第二触 hit_times=1，py<-50）；7 背传（Ctrl+K/官方替代，第二触）；8 挑球（Ctrl+U，非摘球）；9 假动作·平快传（Ctrl+J，第三触/处理，非摘球）。玩家无摘球要求；无队友自动 dig_rpc。`v070_terminology_audit.txt` L23 53条 raw 命中摘/接发/一传/救/垫=0。`v070_skills` 九站全过 `COMPLETE level=Tutor02_BasicSkills_v7`+`{"Tutor02_BasicSkills_v7":1}`。
+- **24 唯一摘球课“摘拦网球（反拦网）”**：原站2 空摘调整攻改名/改造；HUD meta“站2 摘拦网球（反拦网）｜第一下：跳起，空中按 K 摘住”；prompt“摘拦网球：对方拦回来的球，跳起按 K 摘住。”；✓“摘住拦回球”；meta“第二下：再跳按 J 调整攻（分段）”；prompt“调整攻：再跳，高点按 J 把球打回去。”；✓“摘拦网球调整攻成功”。来源＝对方拦回我方攻球；第一触用 K/慢传做空摘（held 对方归属 hit_times=0 enemy shooter，真实 dig type=0 py<-50）；第二触 held hit_times=1 真实 J 调整攻过网入界。**诚实边界：两段脚本分段喂球，不是同一颗球连续物理**。站1 补扣 meta 改“补扣（拦回直接攻）”对照（第一触直接 J 攻，非摘球；脚本分段喂回）；弹反/完美拦网不教其它摘球。`v070_adv`：`AIR_PICK_FIRST type=0 py=-68`、S2 air done、`SHOT type=1 x=664`、慢0.5 pf5006→正常1.0 pf5338、`COMPLETE level=Tutor03_Advanced_v7`+星；`v070_bpb_adv2` BPB active 慢/正常 pf5534→5870、COMPLETE+星。
+- **多模式**：`v070_modes` 8环境×185 raw `TOTAL_BANNED=0`；张臂 PC S／手机按键轮盘下键／手机箭头右侧向下滑／手柄防守键；摘拦网球仅24：PC 空中 K／按键上方传球键／箭头上长滑／手柄慢传键；PC 自由/辅助只改攻击瞄准，不改张臂；K 的手柄/失败提示慢传键，“垫高”只用于 I 的替代说明；旧“接发按K→上滑/传球键”映射已删。
+- **实测**：`v070_basic` PC真实输入 22七站全过（站3两次有效发球回合；站4/6张臂真碰撞；站5真拦网；站7问答）`COMPLETE`+`_v7:1`；`v070_mobile_real` 手机按键文案+官方MobileControl路径（MoveButton gui_input、run_action("Defend")、is_jumping、HUD按钮pressed）站4张臂/队 follow、站5拦网、站6三拍、站7问答全过 `COMPLETE`+`_v7:1`；`v070_skills`、`v070_adv`、`v070_bpb_adv2` COMPLETE+各 `_v7:1`；`v070_modes`、`v070_legacy`（含_v6旧星 inert/24卡/无_v7星）、`v070_resume`过；0脚本错误。真实窗口截图1920×1200：`v070_real22_arm_receive_ready/hit/follow.png`、`v070_adv_pick_blocked_prompt/caught.png`。
+- **未真机/边界**：无Android真机/APK；MobileControl为Windows子类绕过自毁直接feed官方方法/gui_input，非真实屏幕命中；用户真机复测0.7.0为准。真实AI随机：手机路径站4张臂曾一次未撞重试后成功、站6多次rally凑足三拍；PC路径一次过。23/24仍脚本定点/分段，24-2摘拦网球与补扣均非连续真实拦回物理，HUD标分段；23未改真实3v3；0.4未落地高阶补齐暂缓；官方原关卡/存档未改。
+
 ## 0.6.0 — 2026-12-23（22 基础操作真实 3v3 配合重做）
 
 - **版本/ID**：0.6.0，三关改 `_v6` ID（仍3张新卡/24关）；旧 `_v5` 六文件从包/仓库/镜像退休，0.1–0.5 全部旧星 inert。
