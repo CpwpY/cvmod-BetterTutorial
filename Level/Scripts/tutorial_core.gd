@@ -1,11 +1,11 @@
 extends Node
-## BetterTutorial 0.8.0 shared tutorial runtime (internal helper names kept).
+## BetterTutorial 0.9.0 shared tutorial runtime (internal helper names kept; 0.73.0 only).
 ## Three appended offline Stage cards: BasicOps_v3 / BasicSkills_v3 / Advanced_v3 (new IDs, old stars inert).
 
 const TITLES := {
-	"Tutor01_BasicOps_v8": {"no": "22", "name": "基础操作", "hint": "移动 / 发球回位 / 张臂接一 / 普通拦网 / 规则"},
-	"Tutor02_BasicSkills_v8": {"no": "23", "name": "基础技巧", "hint": "落点 / 扣线 / 探头 / 二触 / 跳传背传挑球假动作 / 冲刺扣 / 助跑 / 提前起跳 / 二触早攻 / 低球调整 / 多轮保护"},
-	"Tutor03_Advanced_v8": {"no": "24", "name": "进阶技巧", "hint": "补扣 / 摘拦网球 / 弹反 / 完美拦网 / 空中横移 / 落地再起 / 下冲 / 跳法分用"},
+	"Tutor01_BasicOps_v9": {"no": "22", "name": "基础操作", "hint": "移动 / 发球回位 / 张臂接一 / 普通拦网 / 规则"},
+	"Tutor02_BasicSkills_v9": {"no": "23", "name": "基础技巧", "hint": "落点 / 扣线 / 探头 / 二触 / 跳传背传挑球假动作 / 冲刺扣 / 助跑 / 提前起跳 / 二触早攻 / 低球调整 / 多轮保护"},
+	"Tutor03_Advanced_v9": {"no": "24", "name": "进阶技巧", "hint": "补扣 / 摘拦网球 / 弹反 / 完美拦网 / 空中横移 / 落地再起 / 下冲 / 跳法分用"},
 }
 
 const GOLD := Color(1.0, 0.78, 0.24)
@@ -38,6 +38,8 @@ var _release_on_atk := false
 
 var _active: Player = null
 var _flags_saved := false
+var _bt_saved_match_settings: Dictionary = {}
+var _bt_match_settings_touched := false
 var _flags_restored := false
 var _prev_skip := false
 var _prev_score_change := true
@@ -85,7 +87,7 @@ func run() -> void:
 	_build_hud()
 	_set_title()
 	_set_prompt("准备训练场。")
-	_set_meta("本地离线教学关（BetterTutorial 0.8.0）")
+	_set_meta("本地离线教学关（BetterTutorial 0.9.0）")
 	_v4_camera_begin()
 	await _sleep(0.25)
 	await _prepare_session()
@@ -97,11 +99,11 @@ func run() -> void:
 		# Automated mechanics lab only: prepare arena/HUD but run no station coroutine.
 		return
 	match level_id:
-		"Tutor01_BasicOps_v8":
+		"Tutor01_BasicOps_v9":
 			await _v4_run_basic_ops()
-		"Tutor02_BasicSkills_v8":
+		"Tutor02_BasicSkills_v9":
 			await _v4_run_basic_skills()
-		"Tutor03_Advanced_v8":
+		"Tutor03_Advanced_v9":
 			await _v4_run_advanced()
 		_:
 			await _finish(true)
@@ -581,6 +583,7 @@ func _task_passed(label: String = "") -> void:
 
 func _prepare_session() -> void:
 	_flags_saved = true
+	_bt_apply_tutorial_match_settings()
 	_prev_skip = Game.skip_fall_delay
 	_prev_score_change = RoundManager.can_score_change
 	_prev_can_add_1 = Game.teams[1].can_add_score
@@ -635,6 +638,7 @@ func _restore_flags() -> void:
 	if not _flags_saved or _flags_restored:
 		return
 	_flags_restored = true
+	_bt_restore_match_settings()
 	if is_instance_valid(Game):
 		Game.skip_fall_delay = _prev_skip
 		Game.time_scale = 1.0
@@ -652,6 +656,46 @@ func _restore_flags() -> void:
 		Game.teams[1].can_add_score = _prev_can_add_1
 	if is_instance_valid(Game) and Game.teams.has(2):
 		Game.teams[2].can_add_score = _prev_can_add_2
+
+
+# 0.73.0 MatchSettings / back-row rules: teaching stations use fixed court/net/
+# ball geometry and front-row attack/block poses. Temporarily force the
+# official default match settings while a BetterTutorial station is running,
+# then restore the player's own settings on finish/leave (no user config edit).
+func _bt_apply_tutorial_match_settings() -> void:
+	if not is_instance_valid(Game) or not Game.has_method("get_match_settings_data") or not Game.has_method("apply_match_settings"):
+		return
+	_bt_saved_match_settings = Game.get_match_settings_data()
+	_bt_match_settings_touched = false
+	var defaults := {
+		"court_size_factor": 1.0,
+		"net_height_factor": 1.0,
+		"ball_size_factor": 1.0,
+		"match_count": 0,
+		"regular_set_score": 25,
+		"final_set_score": 15,
+		"serve_rotation": false,
+		"back_row_count": 0,
+		"back_row_line_percent": 0,
+	}
+	var res = Game.apply_match_settings(defaults)
+	if (res is Dictionary and bool(res.get("succeed", false))) or res == null or not (res is Dictionary):
+		_bt_match_settings_touched = true
+	if Game.has_method("apply_match_settings_to_map"):
+		Game.apply_match_settings_to_map()
+	print("[BetterTutorial] MATCH_SETTINGS tutorial_defaults=", Game.get_match_settings_data(), " back_row_saved=", int(_bt_saved_match_settings.get("back_row_count", 0)))
+
+
+func _bt_restore_match_settings() -> void:
+	if not _bt_match_settings_touched or _bt_saved_match_settings.is_empty():
+		return
+	_bt_match_settings_touched = false
+	if not is_instance_valid(Game) or not Game.has_method("apply_match_settings"):
+		return
+	var res = Game.apply_match_settings(_bt_saved_match_settings)
+	if is_instance_valid(Game.map) and Game.has_method("apply_match_settings_to_map"):
+		Game.apply_match_settings_to_map()
+	print("[BetterTutorial] MATCH_SETTINGS restored=", Game.get_match_settings_data(), " back_row_saved=", int(_bt_saved_match_settings.get("back_row_count", 0)), " res=", res)
 
 
 func _bind_player(p: Player) -> void:
@@ -3863,7 +3907,7 @@ func _v6_normal_block_real() -> bool:
 			await get_tree().process_frame
 		if not _alive():
 			return false
-		print("[BetterTutorial] REAL_BLOCK attempt=", attempts, " blocked=", blocked, " is_block=", cur.is_block, " c_collisions=", (coll_log.size() - cmark), " events=", events["dig"].size() - dmark)
+		print("[BetterTutorial] REAL_BLOCK attempt=", attempts, " blocked=", blocked, " is_block_pose=", cur.is_block_pose, " is_block_rule=", cur.is_block, " c_collisions=", (coll_log.size() - cmark), " events=", events["dig"].size() - dmark)
 		if not blocked:
 			await _flash("没拦到，再试。", WARN, 1.2)
 			await _sleep(0.25)
