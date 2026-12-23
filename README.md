@@ -1,6 +1,14 @@
-# 三关教学营 BetterTutorial v0.8.0（高手技巧补齐版 · 摘拦网球同一颗连续物理）
+# 三关教学营 BetterTutorial v0.9.0（仅适配 0.73.0 / Godot 4.6）
 
-> 作者 CPY｜Steam 0.72.10 离线中文实测｜仍只 **3 张新卡 / 24 个 Level**：**22 基础操作 7 站、23 基础技巧 15 站、24 进阶技巧 8 站**，各关全过 1★；新 ID **`_v8`**，0.1–0.7 全部旧星留档 inert（含 `_v7`）。旧两关/首页/旧 21 关不动。0.7.0 README 归档 `_tutorial_lab/../mod_projects/_archive_before_080/README_070.md`。
+> **0.9.0 现行（2026-12-23）**：只适配 **游戏 0.73.0 / Godot 4.6**，不做旧版兼容；新 ID **`_v9`**（旧 0.1–0.8 含 `_v8` 全部星键 inert）；仍 3 卡 / 24 Level：**22=7站、23=15站、24=8站**。课程口径与 0.8.0 完全一致（22 张臂接一真实3v3、23 十五站零摘球、24 站2 摘拦网球同一颗连续真球、24-1 补扣分段对照、正常二传非摘球）。以下 0.8.0 正文仅作历史；0.73 适配以本段与 CHANGELOG 0.9.0 为准。
+>
+> **0.73 实测改动**：① `_prepare_session` 新增 0.73 官方 `MatchSettings` 适配——教学期间临时应用官方默认场地/网高/球大小/后排规则（`back_row_count=0`,`back_row_line_percent=0` 等），`_restore_flags` 完整恢复用户原设置；防新设置 `atk_rpc` 后排拦截、`is_block`/`can_block_by_rule` 门控与场地缩放卡住教学，不改用户配置/存档。② 普通拦网真实日志改记 `is_block_pose`（手臂姿态）与 `is_block_rule`（0.73 规则门控）；判定仍以真实 Defend/PlayerColl 碰撞 + `last_blocker`。③ 完美拦网按 0.73 原生 `on_perfect_block_result` 判定，不依赖 `perfect_outline`；0.15s dig 锁/默认 Glow 由官方管理，慢动作 0.5x→正常仍过。④ BPB **0.2.0** 接口：`_applied/_skill_triggers/_allow_jump/intercept_skill` 联动正常，实测 active `legacy_golden_shield=true skill_triggers=true allow_jump=false`、hints `mode=skill_only`、慢/正常 `pb_result=true`。⑤ MobileControl/输入动作名按 0.73 未变（recon 字节相同）；手机文案+官方处理器路径（is_jumping/run_action("Defend"/"DefendDig"/"SoftAtk")+MoveButton）实测。⑥ 本地化/新设置入口/卡片/关卡加载在 0.73 实际 Steam 与恢复 Godot 4.6 工程均正常；本 mod 自有中文 HUD 不依赖游戏翻译键；玩家快语/其他 mod 未改。
+>
+> **0.9 证据（Steam 0.73.0 实际，除注明）**：`v090_basic_0730` 22 全过+`Tutor01_BasicOps_v9:1`（起播种子非默认 back_row_count=2/line30/court1.3/net1.2/ball1.4→教学临时默认通过→`MATCH_SETTINGS restored` 原值恢复；`is_block_pose=true is_block_rule=true`）；`v090_new15_0730` 23站10–15全过+`Tutor02_BasicSkills_v9:1`；`v090_new24_0730` 24站5–8全过+`Tutor03_Advanced_v9:1`；`v090_cont24_0730` 同球连续 `CONT24_SUCCESS same_ball=true h_seq=0->1->2 pick_type=0 pick_py=-59 atk_p=MainAtker atk_type=1 fx=673 fall_team=1 same_ball_final=true`（含非默认设置归一/恢复）；`v090_bpb_tail_0730` BPB0.2.0 active+hints skill_only+parry/完美拦网慢/正常 `pb_result=true`；`v090_modes_0730` 8环境×265 raw `TOTAL_BANNED=0`；`v090_legacy_0730` 含_v8全旧星inert/24关24卡/无v9星；`v090_resume_0730` v9进度2→站3无星；恢复 `cybervolley0730` 工程 `run_probe0730.py` 亦通过加载/22站4–7/24连续/弹反完美拦网。0.73实际旧9站/新24/手机连续曾用同源 `_v8` 构建实测后改名v9；最终v9重跑上述关键项。
+>
+> **仍未做/待用户**：无 Android 真机/APK 安装；手机处理器路径为 PC 子类直接 feed 官方方法/gui_input，非真实屏幕命中；真机需用户用 0.73.0 APK 复测 0.9.0。后排规则通过“教学临时默认设置”规避而非按后排规则改写每站站位；Apocalypse AI 完美拦网/新 AI 助跑冲刺跳在真实对局中的表现未逐局单独回放（脚本拦网站对手冻结，22真实3v3由原生AI自然行为）；打手出界/看拦网变线/张臂轻碰仍未落地；旧24-1补扣分段保留。0.35x新站阶梯沿用0.8验证，本轮0.73只复测0.5x旧弹反/完美拦网与新冲刺扣/提前起跳/二触早攻。
+
+> 作者 CPY｜以下为 0.8.0 历史正文（0.72.10 实测记录；站数/口径仍相同，版本/ID/兼容平台以顶部 0.9.0 为准）｜仍只 **3 张新卡 / 24 个 Level**：**22 基础操作 7 站、23 基础技巧 15 站、24 进阶技巧 8 站**，各关全过 1★；新 ID **`_v8`**，0.1–0.7 全部旧星留档 inert（含 `_v7`）。旧两关/首页/旧 21 关不动。0.7.0 README 归档 `_tutorial_lab/../mod_projects/_archive_before_080/README_070.md`。
 
 ## 1. 术语/口径（沿用 0.7.0，未松口）
 
