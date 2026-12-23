@@ -1,11 +1,11 @@
 extends Node
-## BetterTutorial 0.7.0 shared tutorial runtime (internal helper names kept).
+## BetterTutorial 0.8.0 shared tutorial runtime (internal helper names kept).
 ## Three appended offline Stage cards: BasicOps_v3 / BasicSkills_v3 / Advanced_v3 (new IDs, old stars inert).
 
 const TITLES := {
-	"Tutor01_BasicOps_v7": {"no": "22", "name": "基础操作", "hint": "移动 / 发球回位 / 张臂接一 / 普通拦网 / 规则"},
-	"Tutor02_BasicSkills_v7": {"no": "23", "name": "基础技巧", "hint": "落点 / 探头 / 二触攻 / 跳传背传 / 挑球假动作 / 高球上冲"},
-	"Tutor03_Advanced_v7": {"no": "24", "name": "进阶技巧", "hint": "补扣 / 摘拦网球 / 弹反 / 完美拦网"},
+	"Tutor01_BasicOps_v8": {"no": "22", "name": "基础操作", "hint": "移动 / 发球回位 / 张臂接一 / 普通拦网 / 规则"},
+	"Tutor02_BasicSkills_v8": {"no": "23", "name": "基础技巧", "hint": "落点 / 扣线 / 探头 / 二触 / 跳传背传挑球假动作 / 冲刺扣 / 助跑 / 提前起跳 / 二触早攻 / 低球调整 / 多轮保护"},
+	"Tutor03_Advanced_v8": {"no": "24", "name": "进阶技巧", "hint": "补扣 / 摘拦网球 / 弹反 / 完美拦网 / 空中横移 / 落地再起 / 下冲 / 跳法分用"},
 }
 
 const GOLD := Color(1.0, 0.78, 0.24)
@@ -85,7 +85,7 @@ func run() -> void:
 	_build_hud()
 	_set_title()
 	_set_prompt("准备训练场。")
-	_set_meta("本地离线教学关（BetterTutorial 0.7.0）")
+	_set_meta("本地离线教学关（BetterTutorial 0.8.0）")
 	_v4_camera_begin()
 	await _sleep(0.25)
 	await _prepare_session()
@@ -97,11 +97,11 @@ func run() -> void:
 		# Automated mechanics lab only: prepare arena/HUD but run no station coroutine.
 		return
 	match level_id:
-		"Tutor01_BasicOps_v7":
+		"Tutor01_BasicOps_v8":
 			await _v4_run_basic_ops()
-		"Tutor02_BasicSkills_v7":
+		"Tutor02_BasicSkills_v8":
 			await _v4_run_basic_skills()
-		"Tutor03_Advanced_v7":
+		"Tutor03_Advanced_v8":
 			await _v4_run_advanced()
 		_:
 			await _finish(true)
@@ -4144,8 +4144,8 @@ func _v4_basic_serve_return() -> bool:
 
 # ------------------------- 23 基础技巧 v4（10 站） -------------------------
 func _v4_run_basic_skills() -> void:
-	var total := 9
-	var start := await _v4_common_start(total, "九站全过，才算通关。", "23 基础技巧")
+	var total := 15
+	var start := await _v4_common_start(total, "十五站全过，才算通关。", "23 基础技巧")
 	if not _alive():
 		return
 	for i in range(start, total):
@@ -4169,6 +4169,18 @@ func _v4_run_basic_skills() -> void:
 				ok = await _v4_skill_lob()
 			8:
 				ok = await _v4_skill_fake_pass()
+			9:
+				ok = await _v8_skill_dash_spike()
+			10:
+				ok = await _v8_skill_runup()
+			11:
+				ok = await _v8_skill_early_jump()
+			12:
+				ok = await _v8_skill_second_early()
+			13:
+				ok = await _v8_skill_low_ball()
+			14:
+				ok = await _v8_skill_multi_protect()
 		if not _alive() or not ok:
 			return
 		await _v4_common_finish(i, "")
@@ -4361,14 +4373,14 @@ func _v4_skill_fake_pass() -> bool:
 
 
 func _v4_run_advanced() -> void:
-	var start := await _v4_common_start(4, "四站全过，才算通关。", "24 进阶技巧")
+	var start := await _v4_common_start(8, "八站全过，才算通关。", "24 进阶技巧")
 	if not _alive():
 		return
 	_refresh_perfect_block_hints()
 	if _pb_mode == "blocked" and start <= 3:
 		# 可先完成前三站；到站4 时再给阻断提示（不提前卡住前面）。
 		pass
-	for i in range(start, 4):
+	for i in range(start, 8):
 		var ok := false
 		match i:
 			0:
@@ -4379,6 +4391,14 @@ func _v4_run_advanced() -> void:
 				ok = await _v3_adv_parry()
 			3:
 				ok = await _v3_adv_perfect_block()
+			4:
+				ok = await _v8_adv_air_strafe()
+			5:
+				ok = await _v8_adv_land_rejump()
+			6:
+				ok = await _v8_adv_down_dash()
+			7:
+				ok = await _v8_adv_jump_roles()
 		if not _alive() or not ok:
 			return
 		await _v4_common_finish(i, "")
@@ -4430,77 +4450,616 @@ func _v4_adv_putback() -> bool:
 
 
 func _v4_adv_air_adjust() -> bool:
-	var setter: Player = own[0]
-	var attacker: Player = own[2]
-	_bench_except(setter)
-	_park_enemies()
-	_ball_stash()
-	# 0.7.0: the ONLY pick-up lesson in the course is here — 摘拦网球（反拦网）.
-	# Source of the ball: our attack was blocked back into our court. First
-	# touch: jump and pick it with the pass-type action (K = DefendDig, 慢传);
-	# second touch: adjust attack back over (J). Implementation note: 0.72.10
-	# teaching rig uses two segmented held-ball feeds (not one continuous
-	# physics rally); the HUD/meta/README state 分段 honestly.
-	_task_meta("站2 摘拦网球（反拦网）", "第一下：跳起，空中按 K 摘住")
-	_set_prompt("摘拦网球：对方拦回来的球，跳起按 K 摘住。")
-	await _sleep(0.6)
-	var picked := false
-	while _alive() and not picked:
+	# 0.8.0 — 唯一摘球课“摘拦网球（反拦网）”，同一颗真实连续物理球:
+	#   队友真实攻球(原生 on_player_atk) -> 真实对手跳起张臂 Defend 碰撞
+	#   拦回本方场内(同一 Ball, 未落地) -> 自动轮班到 SecondAtker，人类预蓄力跳起
+	#   空中按 K(DefendDig 慢传) 真实 on_player_dig type=0 且 py<-50 = 空摘第一触
+	#   -> 自动轮班到 MainAtker，追同一颗高球二触 J 调整攻过网入界。
+	# 无第二颗球、无 _hold_ball 重喂/重置。初始 held 只给队友攻球那一下当起点。
+	var att: Player = own[1]
+	var pick: Player = own[0]
+	var fin: Player = own[2]
+	var blocker: Player = enemy[2]
+	var the_ball: Ball = null
+	_task_meta("站2 摘拦网球（反拦网）", "第一下：蓄力等队友攻球被拦回，跳起空中按 K 摘住")
+	while _alive():
+		_bench_except(pick)
 		_park_enemies()
-		_bench_except(setter)
-		_soft_reset(setter)
-		_place(setter, -300.0, -20.0, true, false)
-		_activate(setter)
-		await _frames(3)
+		_ball_stash()
+		for q in own:
+			q.visible = true
+			q.set_physics_process(true)
+			q.disabled = false
+			_soft_reset(q)
+			q.action_node.ai_enabled = false
+			q.state = Player.State.AI
+		_place(pick, -55.0, -20.0, true, false)
+		_place(fin, -190.0, -20.0, true, false)
+		_place(att, -120.0, -220.0, true, false)
+		att.set_physics_process(false)
+		_soft_reset(blocker)
+		_place(blocker, 70.0, -20.0, true, false)
+		blocker.set_physics_process(true)
+		blocker.disabled = false
+		blocker.state = Player.State.Player
+		blocker.action_node.ai_enabled = false
+		blocker.is_defend = true
+		RoundManager.static_team = null
+		RoundManager.can_score_change = false
+		Game.teams[1].can_add_score = false
+		Game.teams[2].can_add_score = false
+		_activate(pick)
+		await _frames(12)
 		_clear_events()
-		# 模拟“对方拦回”：分段喂一颗对方归属、第一触的高球（belonging=对方,
-		# hit_times=0, shooter=对方）；本站在此明确为摘拦网球反拦网教学。
-		_hold_ball(Vector2(-300.0, -330.0), 0, Game.teams[2], enemy[0])
-		_release_on_dig = true
+		_hold_ball(Vector2(-120.0, -250.0), 0, Game.teams[1])
+		_release_on_atk = true
+		the_ball = RoundManager.ball
+		await _frames(3)
+		_task_meta("站2 摘拦网球（反拦网）", "第一下：按住跳跃蓄能，等队友攻球被拦回")
+		_set_prompt("摘拦网球：按住跳跃蓄能，等队友攻球被拦回。")
+		# 等人类开始按住跳跃蓄能（on_player_jump 只在松手时发，所以看 jump_press/蓄力条）
 		var f := 0
-		while _alive() and f < 600 and events["dig"].is_empty():
+		var charging := false
+		while _alive() and f < 60 * 8 and not charging:
 			f += 1
+			if pick.jump_press:
+				charging = true
+			else:
+				await get_tree().process_frame
+		if not _alive():
+			return false
+		if not charging:
+			await _flash("按住跳跃蓄能，等队友攻球被拦回。", WARN, 1.3)
+			await _sleep(0.2)
+			continue
+		# 给足蓄力时间（满蓄力后仍可继续按住）；若提前松手就会跳早，由真实结果判定
+		var hold := 0
+		while _alive() and hold < 30 and pick.jump_press:
+			hold += 1
 			await get_tree().process_frame
 		if not _alive():
 			return false
-		if not events["dig"].is_empty():
-			var e = events["dig"][0]
-			print("[BetterTutorial] AIR_PICK_FIRST type=", int(e["type"]), " py=", int(float(e.get("py", -20.0))))
-			if e["p"] == setter and int(e["type"]) == 0 and float(e.get("py", -20.0)) < -50.0:
-				picked = true
-				await _flash("✓ 摘住拦回球", GOOD, 0.9)
-			else:
-				await _flash("跳起来，空中按 K 摘住。", WARN, 1.3)
-		else:
-			await _flash("跳起，空中按 K 摘住。", WARN, 1.2)
-		if not picked:
-			await _sleep(0.25)
-	if not _alive():
-		return false
-	await _sleep(0.25)
-	_task_meta("站2 摘拦网球（反拦网）", "第二下：再跳按 J 调整攻（分段）")
-	_set_prompt("调整攻：再跳，高点按 J 把球打回去。")
-	while _alive():
-		await _wait_attack_ready(attacker)
-		# 摘住第一触后，主攻第二触调整攻：hit_times=1（分段教学校验）
-		var r: Dictionary = await _v3_attack_feed(attacker, -200.0, Vector2(-200.0, -260.0), 1, 720, true)
+		# 队友 SubAtker 真实跳起攻球（原生 atk_rpc，辅助起手），对手同步真实跳起张臂
+		blocker.jump(1.4)
+		blocker.velocity = Vector2(0.0, -1000.0)
+		await _frames(8)
+		att.atk_rpc(Player.AtkType.Normal)
+		var blocked := false
+		var bf := 0
+		while _alive() and bf < 70:
+			bf += 1
+			if the_ball != null and the_ball.last_blocker == blocker and fall_history.is_empty():
+				for c in coll_log:
+					if c is PlayerColl and c.player == blocker:
+						blocked = true
+						break
+				if blocked:
+					break
+			if not fall_history.is_empty():
+				break
+			await get_tree().process_frame
 		if not _alive():
 			return false
-		if r["ok"] and (int(r["type"]) in [1, 2] or bool(r.get("is_custom", false))) and float(r["x"]) > 0.0 and float(r["x"]) <= 900.0:
-			await _flash("✓ 摘拦网球调整攻成功", GOOD, 1.1)
+		if not blocked:
+			await _flash("等队友攻球被拦回再跳起。", WARN, 1.3)
+			await _sleep(0.15)
+			continue
+		# The native Defend collision reports the block on the contact frame while
+		# hit_times is still 1; the next frame the receiving team's counter resets
+		# to 0. Keep the cue immediate (reaction window) and record that 0 baseline
+		# while the same ball flies back into our court.
+		var h_block: int = the_ball.hit_times
+		_set_prompt("跳起！松开跳跃，空中按 K 摘住拦回球。")
+		# 等真实第一触：同一颗球，pick 的 on_player_dig type=0 且 py<-50；期间球不得落地/被重置
+		var dmark: int = events["dig"].size()
+		var picked := false
+		var pick_py := 0.0
+		var pick_type := -1
+		var pick_at := Vector2.ZERO
+		var pf := 0
+		while _alive() and pf < 180:
+			pf += 1
+			if the_ball.hit_times < h_block:
+				h_block = the_ball.hit_times
+			for i in range(dmark, events["dig"].size()):
+				var d = events["dig"][i]
+				if d["p"] == pick:
+					picked = true
+					pick_py = float(d.get("py", 0.0))
+					pick_type = int(d["type"])
+					pick_at = the_ball.global_position
+					break
+			if picked:
+				break
+			if not fall_history.is_empty():
+				break
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not picked or pick_type != 0 or pick_py >= -50.0 or the_ball != RoundManager.ball or not fall_history.is_empty():
+			await _flash("跳起来，空中按 K 摘住。", WARN, 1.25)
+			if not fall_history.is_empty():
+				await _sleep(0.15)
+			continue
+		var h_pick: int = the_ball.hit_times
+		var b_after_pick := the_ball.global_position
+		var v_after_pick := the_ball.velocity
+		print("[BetterTutorial] CONT24_BLOCK same_ball=", the_ball == RoundManager.ball, " blocker=", the_ball.last_blocker.player_name if the_ball.last_blocker else "null", " h_after_block=", h_block, " ball_after_pick=", b_after_pick.round())
+		# 第一触成立：真实空摘已发生。立即轮班到另一名攻手 MainAtker 打同一颗球第二触。
+		_flash("✓ 摘住拦回球", GOOD, 0.6)
+		_activate(fin)
+		_task_meta("站2 摘拦网球（反拦网）", "第二下：同一颗球追球起跳，高点按 J 调整攻")
+		_set_prompt("调整攻：追球起跳，高点按 J 把球打回去。")
+		var amark: int = events["atk"].size()
+		var attack_ok := false
+		var atk_type := -1
+		var atk_h := -1
+		var af := 0
+		while _alive() and af < 60 * 8:
+			af += 1
+			for i in range(amark, events["atk"].size()):
+				var a = events["atk"][i]
+				if a["p"] == fin:
+					attack_ok = true
+					atk_type = int(a["type"])
+					atk_h = the_ball.hit_times
+					break
+			if attack_ok:
+				break
+			if not fall_history.is_empty():
+				break
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not attack_ok:
+			await _flash("调整攻：追球起跳，高点按 J 把球打回去。", WARN, 1.3)
+			await _sleep(0.2)
+			continue
+		# 等同一颗球落地，判定过网入界
+		var wf := 0
+		while _alive() and fall_history.is_empty() and wf < 360:
+			wf += 1
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		var fx := float(fall_history[0]["x"]) if not fall_history.is_empty() else -9999.0
+		var fteam: int = int(fall_history[0].get("team", -1)) if not fall_history.is_empty() else -1
+		print("[BetterTutorial] CONT24_SUCCESS same_ball=", the_ball == RoundManager.ball, " h_seq=", h_block, "->", h_pick, "->", atk_h, " pick_type=", pick_type, " pick_py=", int(round(pick_py)), " atk_p=", fin.player_name, " atk_type=", atk_type, " fx=", int(round(fx)), " fall_team=", fteam, " same_ball_final=", the_ball == RoundManager.ball)
+		if h_pick == 1 and atk_h == 2 and atk_type in [1, 2, 3, 4] and fx > 0.0 and fx <= 900.0 and the_ball == RoundManager.ball:
+			await _flash("✓ 摘拦网球调整攻成功", GOOD, 1.2)
 			return true
-		if r["kind"] == "dig":
-			await _flash("用 J 或 U 扣。", WARN, 1.2)
-		elif r["ok"]:
-			await _flash("出界，再收一点。", WARN, 1.3)
-		else:
-			await _flash("再跳，高点按 J。", WARN, 1.2)
-		await _wait_attack_ready(attacker)
+		await _flash("出界，再收一点。", WARN, 1.3)
 		await _sleep(0.25)
 	return false
 
 
+
 # ===========================================================================
+# ===========================================================================
+# 0.8.0 high-order technique stations (real inputs/events/physics; zero
+# first-touch pickup in 23; 24-2 remains the only pickup lesson).
+# ===========================================================================
+func _v8_skill_dash_spike() -> bool:
+	var p: Player = own[2]
+	await _sleep(0.4)
+	_v4_slow_station_begin()
+	var attempts := 0
+	while _alive():
+		attempts += 1
+		_park_enemies(); _bench_except(p); _soft_reset(p)
+		_place(p, -480.0, -20.0, true, false); _activate(p); await _frames(4); _clear_events()
+		# Dash carries the player far forward; the feed hangs near the dash landing zone.
+		_hold_ball(Vector2(-75.0, -250.0), 2, Game.teams[1]); _release_on_atk = true
+		_task_meta("站10 冲刺扣", "真实冲刺 → 起跳 → 扣球过网")
+		_set_prompt(("正常速度考核：" if _v4_slow_validation else "慢动作：") + "冲刺扣：按住 D 再按 Shift 冲刺，接着蓄力跳按 J。")
+		var f := 0; var dash := false; var dash_dir := Vector2.ZERO; var jump_x := -9999.0
+		var atk_type := -1; var atk_x := 0.0; var dig_bad := false
+		while _alive() and f < 60 * 12:
+			f += 1
+			for d in events["dash"]:
+				if d["p"] == p and not dash:
+					dash = true; dash_dir = Vector2(d["dir"])
+			for k in events["jump"]:
+				if k["p"] == p and jump_x < -9000.0: jump_x = p.global_position.x
+			for a in events["atk"]:
+				if a["p"] == p and atk_type < 0:
+					atk_type = int(a["type"]); atk_x = p.global_position.x
+			for dg in events["dig"]:
+				if dg["p"] == p: dig_bad = true
+			if atk_type >= 0 or dig_bad: break
+			await get_tree().process_frame
+		if not _alive(): return false
+		if dig_bad or atk_type < 0:
+			await _flash("按住 D 再按 Shift 冲刺，接着蓄力跳按 J。", WARN, 1.3)
+			await _sleep(0.2); continue
+		var g := 0
+		while _alive() and g < 360 and fall_history.is_empty(): g += 1; await get_tree().process_frame
+		if not _alive(): return false
+		var fx := float(fall_history[0]["x"]) if not fall_history.is_empty() else -9999.0
+		print("[BetterTutorial] SKILL_DASH_SPIKE attempt=", attempts, " dash=", dash, " dash_dir=", dash_dir.round(), " jump_x=", int(round(jump_x)), " atk_x=", int(round(atk_x)), " atk_type=", atk_type, " fx=", int(round(fx)))
+		if dash and dash_dir.x > 0.25 and atk_type in [1, 2, 3, 4] and fx > 0.0 and fx <= 900.0:
+			if _v4_slow_target >= 0.999:
+				_v4_slow_station_end()
+				await _flash("✓ 冲刺扣（正常速度）", GOOD, 1.1)
+				return true
+			_v4_slow_to_validation()
+			await _flash("✓ 慢动作通过：进入正常速度考核", GOOD, 1.1)
+			await _sleep(0.35)
+			continue
+		if not dash: await _flash("先按住 D 再按 Shift 冲刺。", WARN, 1.3)
+		elif dash_dir.x <= 0.25: await _flash("向球的方向冲刺。", WARN, 1.3)
+		else: await _flash("出界，再收一点。", WARN, 1.3)
+		await _sleep(0.25)
+	return false
+
+
+func _v8_skill_runup() -> bool:
+	var p: Player = own[2]
+	await _sleep(0.4)
+	var attempts := 0
+	while _alive():
+		attempts += 1
+		_park_enemies(); _bench_except(p); _soft_reset(p)
+		_place(p, -480.0, -20.0, true, false); _activate(p); await _frames(4); _clear_events()
+		_hold_ball(Vector2(-250.0, -250.0), 2, Game.teams[1]); _release_on_atk = true
+		_task_meta("站11 助跑扣", "先跑近两步，再起跳扣球")
+		_set_prompt("助跑扣：按住 D 跑近球，再蓄力跳按 J。")
+		var f := 0; var jump_x := -9999.0; var atk_type := -1; var atk_x := 0.0; var dig_bad := false
+		while _alive() and f < 60 * 14:
+			f += 1
+			for k in events["jump"]:
+				if k["p"] == p and jump_x < -9000.0: jump_x = p.global_position.x
+			for a in events["atk"]:
+				if a["p"] == p and atk_type < 0:
+					atk_type = int(a["type"]); atk_x = p.global_position.x
+			for dg in events["dig"]:
+				if dg["p"] == p: dig_bad = true
+			if atk_type >= 0 or dig_bad: break
+			await get_tree().process_frame
+		if not _alive(): return false
+		if dig_bad or atk_type < 0:
+			await _flash("按住 D 跑近球，再蓄力跳按 J。", WARN, 1.3)
+			await _sleep(0.2); continue
+		var g := 0
+		while _alive() and g < 360 and fall_history.is_empty(): g += 1; await get_tree().process_frame
+		if not _alive(): return false
+		var fx := float(fall_history[0]["x"]) if not fall_history.is_empty() else -9999.0
+		var run_dist := jump_x + 480.0
+		print("[BetterTutorial] SKILL_RUNUP attempt=", attempts, " run_dist_before_jump=", int(round(run_dist)), " jump_x=", int(round(jump_x)), " atk_type=", atk_type, " fx=", int(round(fx)))
+		if run_dist >= 110.0 and atk_type in [1, 2, 3, 4] and fx > 0.0 and fx <= 900.0:
+			await _flash("✓ 助跑扣", GOOD, 1.1); return true
+		if run_dist < 110.0: await _flash("先跑近两步再起跳，别原地跳。", WARN, 1.3)
+		else: await _flash("出界，再收一点。", WARN, 1.3)
+		await _sleep(0.25)
+	return false
+
+
+func _v8_skill_early_jump() -> bool:
+	var p: Player = own[2]
+	await _sleep(0.4)
+	_v4_slow_station_begin()
+	while _alive():
+		_park_enemies(); _bench_except(p); _soft_reset(p)
+		_place(p, -230.0, -20.0, true, false); _activate(p); await _frames(4); _clear_events()
+		_hold_ball(Vector2(-230.0, -300.0), 2, Game.teams[1]); _release_on_atk = true
+		_task_meta("站12 提前起跳", "球还在高点就蓄满力起跳，高点扣")
+		_set_prompt(("正常速度考核：" if _v4_slow_validation else "慢动作：") + "提前起跳：蓄满力先跳起，高点按 J 扣球。")
+		var f := 0; var jumped := false; var min_y := 0.0; var atk_type := -1; var atk_py := 0.0; var dig_bad := false
+		while _alive() and f < 60 * 10:
+			f += 1
+			for k in events["jump"]:
+				if k["p"] == p: jumped = true
+			min_y = minf(min_y, p.global_position.y)
+			for a in events["atk"]:
+				if a["p"] == p and atk_type < 0:
+					atk_type = int(a["type"]); atk_py = p.global_position.y
+			for dg in events["dig"]:
+				if dg["p"] == p: dig_bad = true
+			if atk_type >= 0 or dig_bad: break
+			await get_tree().process_frame
+		if not _alive(): return false
+		if dig_bad or atk_type < 0:
+			await _flash("蓄满力跳起，高点按 J 扣球。", WARN, 1.3); await _sleep(0.2); continue
+		var g := 0
+		while _alive() and g < 360 and fall_history.is_empty(): g += 1; await get_tree().process_frame
+		if not _alive(): return false
+		var fx := float(fall_history[0]["x"]) if not fall_history.is_empty() else -9999.0
+		print("[BetterTutorial] SKILL_EARLY_JUMP jumped=", jumped, " min_y=", int(round(min_y)), " atk_py=", int(round(atk_py)), " atk_type=", atk_type, " fx=", int(round(fx)))
+		if jumped and min_y <= -142.0 and atk_py <= -142.0 and atk_type in [1, 2, 3, 4] and fx > 0.0 and fx <= 900.0:
+			if _v4_slow_target >= 0.999:
+				_v4_slow_station_end()
+				await _flash("✓ 提前起跳（正常速度）", GOOD, 1.1)
+				return true
+			_v4_slow_to_validation()
+			await _flash("✓ 慢动作通过：进入正常速度考核", GOOD, 1.1)
+			await _sleep(0.35)
+			continue
+		if not jumped: await _flash("先蓄满力起跳，球还在高点就起。", WARN, 1.3)
+		elif min_y > -142.0 or atk_py > -142.0: await _flash("再早起一点，蓄到高点再扣。", WARN, 1.3)
+		else: await _flash("出界，再收一点。", WARN, 1.3)
+		await _sleep(0.25)
+	return false
+
+
+func _v8_skill_second_early() -> bool:
+	var p: Player = own[2]
+	await _sleep(0.4)
+	_v4_slow_station_begin()
+	while _alive():
+		_park_enemies(); _bench_except(p); _soft_reset(p)
+		_place(p, -240.0, -20.0, true, false); _activate(p); await _frames(4); _clear_events()
+		_hold_ball(Vector2(-240.0, -290.0), 1, Game.teams[1]); _release_on_atk = true
+		_task_meta("站13 二触早攻", "第二触直接攻（不等第三触；轮班攻手）")
+		_set_prompt(("正常速度考核：" if _v4_slow_validation else "慢动作：") + "二触早攻：提前蓄力跳起，高点按 J 直接打第二触。")
+		var f := 0; var jumped := false; var atk_type := -1; var atk_py := 0.0; var atk_h := -1; var dig_bad := false
+		while _alive() and f < 60 * 10:
+			f += 1
+			for k in events["jump"]:
+				if k["p"] == p: jumped = true
+			for a in events["atk"]:
+				if a["p"] == p and atk_type < 0:
+					atk_type = int(a["type"]); atk_py = p.global_position.y; atk_h = int(RoundManager.ball.hit_times)
+			for dg in events["dig"]:
+				if dg["p"] == p: dig_bad = true
+			if atk_type >= 0 or dig_bad: break
+			await get_tree().process_frame
+		if not _alive(): return false
+		if dig_bad or atk_type < 0:
+			await _flash("提前蓄力跳起，高点按 J 打第二触。", WARN, 1.3); await _sleep(0.2); continue
+		var g := 0
+		while _alive() and g < 360 and fall_history.is_empty(): g += 1; await get_tree().process_frame
+		if not _alive(): return false
+		var fx := float(fall_history[0]["x"]) if not fall_history.is_empty() else -9999.0
+		print("[BetterTutorial] SKILL_SECOND_EARLY jumped=", jumped, " atk_py=", int(round(atk_py)), " atk_type=", atk_type, " atk_h=", atk_h, " fx=", int(round(fx)))
+		if jumped and atk_py <= -135.0 and atk_type in [1, 2, 3, 4] and atk_h == 2 and fx > 0.0 and fx <= 900.0:
+			if _v4_slow_target >= 0.999:
+				_v4_slow_station_end()
+				await _flash("✓ 二触早攻（正常速度）", GOOD, 1.1)
+				return true
+			_v4_slow_to_validation()
+			await _flash("✓ 慢动作通过：进入正常速度考核", GOOD, 1.1)
+			await _sleep(0.35)
+			continue
+		if not jumped: await _flash("提前蓄力跳起，高点按 J。", WARN, 1.3)
+		elif atk_py > -135.0: await _flash("起跳早一点，高点直接出手。", WARN, 1.3)
+		else: await _flash("出界，再收一点。", WARN, 1.3)
+		await _sleep(0.25)
+	return false
+
+
+func _v8_skill_low_ball() -> bool:
+	var p: Player = own[2]
+	await _sleep(0.4)
+	while _alive():
+		_park_enemies(); _bench_except(p); _soft_reset(p)
+		_place(p, -230.0, -20.0, true, false); _activate(p); await _frames(4); _clear_events()
+		# Low adjustment ball (below normal high-set contact window); third-touch attack, no pickup.
+		_hold_ball(Vector2(-230.0, -150.0), 2, Game.teams[1]); _release_on_atk = true
+		_task_meta("站14 低球调整", "球低于常规高点：跳起高点按 J 压过网")
+		_set_prompt("低球调整：球很低也别等，蓄力跳高点按 J 压过网。")
+		var f := 0; var atk_type := -1; var atk_py := 0.0; var ball_at_hit_y := 0.0; var dig_bad := false
+		while _alive() and f < 60 * 10:
+			f += 1
+			for a in events["atk"]:
+				if a["p"] == p and atk_type < 0:
+					atk_type = int(a["type"]); atk_py = p.global_position.y; ball_at_hit_y = RoundManager.ball.global_position.y
+			for dg in events["dig"]:
+				if dg["p"] == p: dig_bad = true
+			if atk_type >= 0 or dig_bad: break
+			await get_tree().process_frame
+		if not _alive(): return false
+		if dig_bad or atk_type < 0:
+			await _flash("球很低也别等，蓄力跳高点按 J 压过网。", WARN, 1.4); await _sleep(0.2); continue
+		var g := 0
+		while _alive() and g < 360 and fall_history.is_empty(): g += 1; await get_tree().process_frame
+		if not _alive(): return false
+		var fx := float(fall_history[0]["x"]) if not fall_history.is_empty() else -9999.0
+		print("[BetterTutorial] SKILL_LOW_BALL atk_type=", atk_type, " ball_y_at_hit=", int(round(ball_at_hit_y)), " atk_py=", int(round(atk_py)), " fx=", int(round(fx)))
+		if atk_type in [1, 2, 3, 4] and ball_at_hit_y > -190.0 and fx > 0.0 and fx <= 900.0:
+			await _flash("✓ 低球调整过网", GOOD, 1.1); return true
+		await _flash("出界，再收一点。", WARN, 1.3)
+		await _sleep(0.25)
+	return false
+
+
+func _v8_skill_multi_protect() -> bool:
+	var p: Player = own[1]
+	_park_enemies(); _bench_except(p); _ball_stash(); _soft_reset(p)
+	_place(p, -180.0, -20.0, true, false); _activate(p); await _frames(4); _clear_events()
+	_task_meta("站15 完整多轮保护", "第1/3轮：退左后场张臂保护")
+	_set_prompt("第1轮保护：按住 A 退到左后场，按 S 张臂。")
+	var f := 0
+	while _alive() and f < 900 and not (p.global_position.x <= -700.0 and p.is_defend):
+		f += 1; await get_tree().process_frame
+	if not _alive(): return false
+	if not (p.global_position.x <= -700.0): await _flash("按住 A 退到左后场。", WARN, 1.2); return false
+	if not p.is_defend: await _flash("按 S 张臂保护。", WARN, 1.2); return false
+	await _flash("✓ 左后场保护", GOOD, 0.8)
+	_task_meta("站15 完整多轮保护", "第2/3轮：移中路后场，保持张臂")
+	_set_prompt("第2轮保护：按住 D 到中路后场，保持张臂。")
+	f = 0
+	while _alive() and f < 700 and not (p.global_position.x >= -520.0 and p.global_position.x <= -430.0 and p.is_defend):
+		f += 1; await get_tree().process_frame
+	if not _alive(): return false
+	if not (p.global_position.x >= -520.0 and p.global_position.x <= -430.0): await _flash("按住 D 到中路后场。", WARN, 1.2); return false
+	if not p.is_defend: await _flash("保持张臂保护。", WARN, 1.2); return false
+	await _flash("✓ 中路补位", GOOD, 0.8)
+	_task_meta("站15 完整多轮保护", "第3/3轮：移右后场，保持张臂")
+	_set_prompt("第3轮保护：按住 D 到右后场，保持张臂。")
+	f = 0
+	while _alive() and f < 700 and not (p.global_position.x >= -300.0 and p.is_defend):
+		f += 1; await get_tree().process_frame
+	if not _alive(): return false
+	if not (p.global_position.x >= -300.0): await _flash("按住 D 到右后场。", WARN, 1.2); return false
+	if not p.is_defend: await _flash("保持张臂保护。", WARN, 1.2); return false
+	print("[BetterTutorial] SKILL_MULTI_PROTECT x=", int(round(p.global_position.x)), " defend=", p.is_defend)
+	await _flash("✓ 三轮保护到位", GOOD, 1.1)
+	return true
+
+
+func _v8_adv_air_strafe() -> bool:
+	var p: Player = own[2]
+	await _sleep(0.4)
+	_v4_slow_station_begin()
+	while _alive():
+		_park_enemies(); _bench_except(p); _soft_reset(p)
+		_place(p, -330.0, -20.0, true, false); _activate(p); await _frames(4); _clear_events()
+		_hold_ball(Vector2(-160.0, -260.0), 2, Game.teams[1]); _release_on_atk = true
+		_task_meta("站5 空中横移追球", "跳起后在空向右横移，高点扣球")
+		_set_prompt(("正常速度考核：" if _v4_slow_validation else "慢动作：") + "空中横移：跳起后按住 D 向右追球，高点按 J。")
+		var f := 0; var jump_x := -9999.0; var atk_type := -1; var atk_x := 0.0; var atk_y := 0.0; var dig_bad := false
+		while _alive() and f < 60 * 10:
+			f += 1
+			for k in events["jump"]:
+				if k["p"] == p and jump_x < -9000.0: jump_x = p.global_position.x
+			for a in events["atk"]:
+				if a["p"] == p and atk_type < 0:
+					atk_type = int(a["type"]); atk_x = p.global_position.x; atk_y = p.global_position.y
+			for dg in events["dig"]:
+				if dg["p"] == p: dig_bad = true
+			if atk_type >= 0 or dig_bad: break
+			await get_tree().process_frame
+		if not _alive(): return false
+		if dig_bad or atk_type < 0:
+			await _flash("跳起后按住 D 向右追球，高点按 J。", WARN, 1.3); await _sleep(0.2); continue
+		var g := 0
+		while _alive() and g < 360 and fall_history.is_empty(): g += 1; await get_tree().process_frame
+		if not _alive(): return false
+		var fx := float(fall_history[0]["x"]) if not fall_history.is_empty() else -9999.0
+		var air_dx := atk_x - jump_x
+		print("[BetterTutorial] SKILL_AIR_STRAFE jump_x=", int(round(jump_x)), " atk_x=", int(round(atk_x)), " air_dx=", int(round(air_dx)), " atk_y=", int(round(atk_y)), " atk_type=", atk_type, " fx=", int(round(fx)))
+		if jump_x > -9000.0 and air_dx >= 70.0 and atk_y < -45.0 and atk_type in [1, 2, 3, 4] and fx > 0.0 and fx <= 900.0:
+			if _v4_slow_target >= 0.999:
+				_v4_slow_station_end()
+				await _flash("✓ 空中横移追球（正常速度）", GOOD, 1.1)
+				return true
+			_v4_slow_to_validation()
+			await _flash("✓ 慢动作通过：进入正常速度考核", GOOD, 1.1)
+			await _sleep(0.35)
+			continue
+		if jump_x < -9000.0: await _flash("先起跳。", WARN, 1.2)
+		elif air_dx < 70.0: await _flash("跳起后按住 D 在空向右追，别只在地面跑。", WARN, 1.4)
+		else: await _flash("出界，再收一点。", WARN, 1.3)
+		await _sleep(0.25)
+	return false
+
+
+func _v8_adv_land_rejump() -> bool:
+	var p: Player = own[2]
+	await _sleep(0.4)
+	while _alive():
+		_park_enemies(); _bench_except(p); _soft_reset(p)
+		_place(p, -230.0, -20.0, true, false); _activate(p); await _frames(4); _clear_events()
+		_hold_ball(Vector2(-230.0, -250.0), 2, Game.teams[1]); _release_on_atk = true
+		_task_meta("站6 落地再起", "第一跳落地即再跳，第二跳高点按 J")
+		_set_prompt("落地再起：先跳一次，落地马上再跳，第二跳高点按 J。")
+		var f := 0; var jump_frames: Array = []; var land_frames: Array = []; var j_seen := 0
+		var was_air := false; var atk_type := -1; var atk_frame := -1; var dig_bad := false
+		while _alive() and f < 60 * 12:
+			f += 1
+			while j_seen < events["jump"].size():
+				var k = events["jump"][j_seen]; j_seen += 1
+				if k["p"] == p: jump_frames.append(f)
+			if not p.is_on_floor():
+				was_air = true
+			elif was_air:
+				was_air = false; land_frames.append(f)
+			for a in events["atk"]:
+				if a["p"] == p and atk_type < 0:
+					atk_type = int(a["type"]); atk_frame = f; break
+			for dg in events["dig"]:
+				if dg["p"] == p: dig_bad = true
+			if atk_type >= 0 or dig_bad: break
+			await get_tree().process_frame
+		if not _alive(): return false
+		if dig_bad or atk_type < 0:
+			await _flash("先跳一次，落地马上再跳，第二跳高点按 J。", WARN, 1.4); await _sleep(0.2); continue
+		var g := 0
+		while _alive() and g < 360 and fall_history.is_empty(): g += 1; await get_tree().process_frame
+		if not _alive(): return false
+		var fx := float(fall_history[0]["x"]) if not fall_history.is_empty() else -9999.0
+		var gap := 9999
+		if jump_frames.size() >= 2 and land_frames.size() >= 1:
+			gap = int(jump_frames[1]) - int(land_frames[0])
+		print("[BetterTutorial] SKILL_LAND_REJUMP jumps=", jump_frames.size(), " lands=", land_frames.size(), " regap_frames=", gap, " atk_after_second=", (jump_frames.size() >= 2 and atk_frame > int(jump_frames[1])), " atk_type=", atk_type, " fx=", int(round(fx)))
+		if jump_frames.size() >= 2 and gap >= 0 and gap <= 16 and atk_frame > int(jump_frames[1]) and atk_type in [1, 2, 3, 4] and fx > 0.0 and fx <= 900.0:
+			await _flash("✓ 落地再起", GOOD, 1.1); return true
+		if jump_frames.size() < 2: await _flash("落地马上再跳一次，再按 J。", WARN, 1.4)
+		elif gap > 16: await _flash("落地后立刻再起跳，别停。", WARN, 1.4)
+		else: await _flash("出界，再收一点。", WARN, 1.3)
+		await _sleep(0.25)
+	return false
+
+
+func _v8_adv_down_dash() -> bool:
+	var p: Player = own[2]
+	await _sleep(0.4)
+	while _alive():
+		_park_enemies(); _bench_except(p); _soft_reset(p)
+		_place(p, -230.0, -20.0, true, false); _activate(p); await _frames(4); _clear_events()
+		_task_meta("站7 下冲", "先跳起，再按住下方向加冲刺")
+		_set_prompt("下冲：跳起后按住 S，再按 Shift 向下冲。")
+		var f := 0; var jumped := false; var dash_seen := false; var dy := 0.0; var dx := 0.0
+		while _alive() and f < 60 * 8:
+			f += 1
+			for k in events["jump"]:
+				if k["p"] == p: jumped = true
+			for d in events["dash"]:
+				if d["p"] == p:
+					var dv := Vector2(d["dir"]); dy = dv.y; dx = dv.x
+					if absf(dv.y) > 0.1: dash_seen = true
+			if dash_seen: break
+			await get_tree().process_frame
+		if not _alive(): return false
+		print("[BetterTutorial] SKILL_DOWN_DASH jumped=", jumped, " dash_dir=(", dx, ",", dy, ")")
+		if jumped and dy > 0.5:
+			await _flash("✓ 下冲", GOOD, 1.1); return true
+		if not jumped: await _flash("先跳起来。", WARN, 1.2)
+		else: await _flash("空中按住 S 再按 Shift 向下冲。", WARN, 1.4)
+		await _sleep(0.25)
+	return false
+
+
+func _v8_adv_jump_roles() -> bool:
+	var p: Player = own[1]
+	_park_enemies(); _bench_except(p); _ball_stash()
+	await _sleep(0.3)
+	_soft_reset(p); _place(p, -180.0, -20.0, true, false); _activate(p); await _frames(4); _clear_events()
+	_task_meta("站8 跳法分用", "第1步：保护跳——不张臂，蓄力跳")
+	_set_prompt("保护跳：不张臂，蓄力起跳。")
+	var f := 0; var protect_jump := false
+	while _alive() and f < 60 * 8:
+		f += 1
+		for k in events["jump"]:
+			if k["p"] == p and not p.is_defend:
+				protect_jump = true
+		if protect_jump: break
+		await get_tree().process_frame
+	if not _alive(): return false
+	if not protect_jump:
+		await _flash("保护跳：不张臂，蓄力起跳。", WARN, 1.3); return false
+	await _flash("✓ 保护跳", GOOD, 0.8)
+	var w := 0
+	while _alive() and w < 120 and not p.is_on_floor(): w += 1; await get_tree().process_frame
+	await _frames(4); _clear_events()
+	_task_meta("站8 跳法分用", "第2步：拦网跳——先张臂，再蓄力跳")
+	_set_prompt("拦网跳：先按 S 张臂，再蓄力起跳。")
+	f = 0; var block_jump := false
+	while _alive() and f < 60 * 10:
+		f += 1
+		for k in events["jump"]:
+			if k["p"] == p and p.is_defend:
+				block_jump = true
+		if block_jump: break
+		await get_tree().process_frame
+	if not _alive(): return false
+	print("[BetterTutorial] SKILL_JUMP_ROLES protect_jump=", protect_jump, " block_jump=", block_jump, " defend=", p.is_defend)
+	if not block_jump:
+		await _flash("拦网跳：先按 S 张臂，再蓄力起跳。", WARN, 1.4); return false
+	await _flash("✓ 拦网跳", GOOD, 1.0)
+	return true
+
+
 # Dual-platform / input-mode adaptation (0.4.0)
 # Official runtime sources:
 #  - platform: GameCanvs.is_mobile_app() == OS.get_name() in {Android, iOS}
@@ -4711,6 +5270,37 @@ func _bt_touch_rules() -> Dictionary:
 		"按住 Ctrl 再按 J。": ["摇杆向右上斜拖。", "先右下再拖直上松手。", "取消键+轻击键。"],
 		"用 J 平快传，不用慢传键。": ["摇杆向右上斜拖传平快球。", "先右下再拖直上松手。", "取消键+轻击键。"],
 		"跳起高点，按住 Ctrl 按 J。": ["跳起高点，摇杆向右上斜拖。", "跳起高点，先右下再拖直上。", "跳起高点，取消键+轻击键。"],
+		"摘拦网球：按住跳跃蓄能，等队友攻球被拦回。": ["摘拦网球：按住跳跃键蓄能，等队友攻球被拦回。", "摘拦网球：按住右侧屏幕蓄能，等队友攻球被拦回。", "摘拦网球：按住跳跃键蓄能，等队友攻球被拦回。"],
+		"按住跳跃蓄能，等队友攻球被拦回。": ["按住跳跃键蓄能，等队友攻球被拦回。", "按住右侧屏幕蓄能，等队友攻球被拦回。", "按住跳跃键蓄能，等队友攻球被拦回。"],
+		"跳起！松开跳跃，空中按 K 摘住拦回球。": ["跳起！松开跳跃，空中点上方传球键摘住拦回球。", "跳起！松开跳跃，空中向上长滑摘住拦回球。", "跳起！松开跳跃，空中按慢传键摘住拦回球。"],
+		"调整攻：追球起跳，高点按 J 把球打回去。": ["调整攻：追球起跳，高点按轻击把球打回去。", "调整攻：追球起跳，高点向右滑把球打回去。", "调整攻：追球起跳，高点按轻击把球打回去。"],
+		"冲刺扣：按住 D 再按 Shift 冲刺，接着蓄力跳按 J。": ["冲刺扣：推住右摇杆点「冲刺」，接着按住跳跃键蓄力，高点按轻击。", "冲刺扣：向右推摇杆并双击冲刺，接着按住右屏蓄力，高点向右滑。", "冲刺扣：推右摇杆按冲刺键，接着蓄力跳按轻击。"],
+		"按住 D 再按 Shift 冲刺，接着蓄力跳按 J。": ["推住右摇杆点「冲刺」，接着蓄力跳按轻击。", "向右推摇杆并双击冲刺，接着蓄力跳向右滑。", "推右摇杆按冲刺键，接着蓄力跳按轻击。"],
+		"先按住 D 再按 Shift 冲刺。": ["先推住右摇杆，再点「冲刺」键。", "先向右推摇杆，再双击冲刺。", "先推右摇杆，再按冲刺键。"],
+		"向球的方向冲刺。": ["向球的方向点「冲刺」键。", "向球的方向双击冲刺。", "向球的方向按冲刺键。"],
+		"助跑扣：按住 D 跑近球，再蓄力跳按 J。": ["助跑扣：推住右摇杆跑近球，再按住跳跃键蓄力，高点按轻击。", "助跑扣：向右推摇杆跑近球，再按住右屏蓄力，高点向右滑。", "助跑扣：推右摇杆跑近球，再蓄力跳按轻击。"],
+		"提前起跳：蓄满力先跳起，高点按 J 扣球。": ["提前起跳：蓄满力先跳起，高点按轻击扣球。", "提前起跳：蓄满力先跳起，高点向右滑扣球。", "提前起跳：蓄满力先跳起，高点按轻击扣球。"],
+		"二触早攻：提前蓄力跳起，高点按 J 直接打第二触。": ["二触早攻：提前蓄力跳起，高点按轻击直接打第二触。", "二触早攻：提前蓄力跳起，高点向右滑直接打第二触。", "二触早攻：提前蓄力跳起，高点按轻击直接打第二触。"],
+		"提前蓄力跳起，高点按 J 打第二触。": ["提前蓄力跳起，高点按轻击打第二触。", "提前蓄力跳起，高点向右滑打第二触。", "提前蓄力跳起，高点按轻击打第二触。"],
+		"提前蓄力跳起，高点按 J。": ["提前蓄力跳起，高点按轻击。", "提前蓄力跳起，高点向右滑。", "提前蓄力跳起，高点按轻击。"],
+		"低球调整：球很低也别等，蓄力跳高点按 J 压过网。": ["低球调整：球很低也别等，蓄力跳高点按轻击压过网。", "低球调整：球很低也别等，蓄力跳高点向右滑压过网。", "低球调整：球很低也别等，蓄力跳高点按轻击压过网。"],
+		"球很低也别等，蓄力跳高点按 J 压过网。": ["球很低也别等，蓄力跳高点按轻击压过网。", "球很低也别等，蓄力跳高点向右滑压过网。", "球很低也别等，蓄力跳高点按轻击压过网。"],
+		"第1轮保护：按住 A 退到左后场，按 S 张臂。": ["第1轮保护：推住左摇杆退到左后场，点轮盘下键张臂。", "第1轮保护：向左推摇杆退到左后场，右侧向下滑张臂。", "第1轮保护：推左摇杆退到左后场，按防守键张臂。"],
+		"第2轮保护：按住 D 到中路后场，保持张臂。": ["第2轮保护：推住右摇杆到中路后场，保持张臂。", "第2轮保护：向右推摇杆到中路后场，保持张臂。", "第2轮保护：推右摇杆到中路后场，保持张臂。"],
+		"第3轮保护：按住 D 到右后场，保持张臂。": ["第3轮保护：推住右摇杆到右后场，保持张臂。", "第3轮保护：向右推摇杆到右后场，保持张臂。", "第3轮保护：推右摇杆到右后场，保持张臂。"],
+		"按住 A 退到左后场。": ["推住左摇杆退到左后场。", "向左推摇杆退到左后场。", "推左摇杆退到左后场。"],
+		"按 S 张臂保护。": ["点轮盘下键张臂保护。", "右侧向下滑张臂保护。", "按防守键张臂保护。"],
+		"保持张臂保护。": ["保持张臂保护。", "保持张臂保护。", "保持张臂保护。"],
+		"按住 D 到中路后场。": ["推住右摇杆到中路后场。", "向右推摇杆到中路后场。", "推右摇杆到中路后场。"],
+		"按住 D 到右后场。": ["推住右摇杆到右后场。", "向右推摇杆到右后场。", "推右摇杆到右后场。"],
+		"空中横移：跳起后按住 D 向右追球，高点按 J。": ["空中横移：跳起后推住右摇杆向右追球，高点按轻击。", "空中横移：跳起后向右推摇杆追球，高点向右滑。", "空中横移：跳起后推右摇杆追球，高点按轻击。"],
+		"落地再起：先跳一次，落地马上再跳，第二跳高点按 J。": ["落地再起：先跳一次，落地马上再跳，第二跳高点按轻击。", "落地再起：先跳一次，落地马上再跳，第二跳高点向右滑。", "落地再起：先跳一次，落地马上再跳，第二跳高点按轻击。"],
+		"先跳一次，落地马上再跳，第二跳高点按 J。": ["先跳一次，落地马上再跳，第二跳高点按轻击。", "先跳一次，落地马上再跳，第二跳高点向右滑。", "先跳一次，落地马上再跳，第二跳高点按轻击。"],
+		"落地马上再跳一次，再按 J。": ["落地马上再跳一次，再按轻击。", "落地马上再跳一次，再向右滑。", "落地马上再跳一次，再按轻击。"],
+		"下冲：跳起后按住 S，再按 Shift 向下冲。": ["下冲：跳起后按住下方向，再点「冲刺」键向下冲。", "下冲：跳起后向下推摇杆，再双击冲刺向下冲。", "下冲：跳起后按下方向，再按冲刺键向下冲。"],
+		"空中按住 S 再按 Shift 向下冲。": ["空中按住下方向，再点「冲刺」键向下冲。", "空中推住下方向，再双击冲刺向下冲。", "空中按住下方向，再按冲刺键向下冲。"],
+		"拦网跳：先按 S 张臂，再蓄力起跳。": ["拦网跳：先点轮盘下键张臂，再蓄力起跳。", "拦网跳：右侧向下滑张臂，再蓄力起跳。", "拦网跳：先按防守键张臂，再蓄力起跳。"],
+		"保护跳：不张臂，蓄力起跳。": ["保护跳：不张臂，按住跳跃键蓄力起跳。", "保护跳：不张臂，按住右屏蓄力起跳。", "保护跳：不张臂，按住跳跃键蓄力起跳。"],
 	}
 
 
@@ -4758,6 +5348,7 @@ func _bt_render_touch(text: String, env: Dictionary) -> String:
 			var arr: Array = rules[raw]
 			var repl: String = str(arr[2] if pad else (arr[0] if btn else arr[1]))
 			s = s.replace(raw, repl)
+	s = s.replace("摇杆向左 退", "摇杆向左退")
 	# Safety fallback: no raw PC key names may survive in touch/pad text.
 	var fallback := [
 		["按住空格蓄力，松手起跳。", "按住跳跃蓄力，松开跳。"],
