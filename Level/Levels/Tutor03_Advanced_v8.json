@@ -1,0 +1,14 @@
+{
+  "name": "Tutor03_Advanced_v8",
+  "index": 23,
+  "max_player_count": 3,
+  "singal_target_score": 5,
+  "total_target_score": 1,
+  "difficulty": 0,
+  "game_mode": 0,
+  "team": [
+    {"player_name": "SecondAtker"},
+    {"player_name": "SubAtker"},
+    {"player_name": "MainAtker"}
+  ]
+}
