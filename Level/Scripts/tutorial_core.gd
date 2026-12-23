@@ -1,11 +1,11 @@
 extends Node
-## BetterTutorial 0.5.0 shared tutorial runtime (v4 internal helper names kept).
+## BetterTutorial 0.6.0 shared tutorial runtime (internal helper names kept).
 ## Three appended offline Stage cards: BasicOps_v3 / BasicSkills_v3 / Advanced_v3 (new IDs, old stars inert).
 
 const TITLES := {
-	"Tutor01_BasicOps_v5": {"no": "22", "name": "基础操作", "hint": "移动 / 发球回位 / 接传扣 / 普通拦网 / 规则"},
-	"Tutor02_BasicSkills_v5": {"no": "23", "name": "基础技巧", "hint": "落点 / 探头 / 二触攻 / 跳传背传 / 挑球假动作 / 高球上冲 / 配合"},
-	"Tutor03_Advanced_v5": {"no": "24", "name": "进阶技巧", "hint": "补扣 / 空摘调整攻 / 弹反 / 完美拦网"},
+	"Tutor01_BasicOps_v6": {"no": "22", "name": "基础操作", "hint": "移动 / 发球回位 / 接传扣 / 普通拦网 / 规则"},
+	"Tutor02_BasicSkills_v6": {"no": "23", "name": "基础技巧", "hint": "落点 / 探头 / 二触攻 / 跳传背传 / 挑球假动作 / 高球上冲 / 配合"},
+	"Tutor03_Advanced_v6": {"no": "24", "name": "进阶技巧", "hint": "补扣 / 空摘调整攻 / 弹反 / 完美拦网"},
 }
 
 const GOLD := Color(1.0, 0.78, 0.24)
@@ -72,6 +72,7 @@ var _bt_last_device := "keyboard"
 var _bt_quiz_row: HBoxContainer = null
 var _bt_quiz_yes: Button = null
 var _bt_quiz_no: Button = null
+var coll_log: Array = []
 
 
 func run() -> void:
@@ -84,7 +85,7 @@ func run() -> void:
 	_build_hud()
 	_set_title()
 	_set_prompt("准备训练场。")
-	_set_meta("本地离线教学关（BetterTutorial 0.5.0）")
+	_set_meta("本地离线教学关（BetterTutorial 0.6.0）")
 	_v4_camera_begin()
 	await _sleep(0.25)
 	await _prepare_session()
@@ -96,11 +97,11 @@ func run() -> void:
 		# Automated mechanics lab only: prepare arena/HUD but run no station coroutine.
 		return
 	match level_id:
-		"Tutor01_BasicOps_v5":
+		"Tutor01_BasicOps_v6":
 			await _v4_run_basic_ops()
-		"Tutor02_BasicSkills_v5":
+		"Tutor02_BasicSkills_v6":
 			await _v4_run_basic_skills()
-		"Tutor03_Advanced_v5":
+		"Tutor03_Advanced_v6":
 			await _v4_run_advanced()
 		_:
 			await _finish(true)
@@ -617,6 +618,8 @@ func _prepare_session() -> void:
 	ball = RoundManager.ball
 	if ball != null and not ball.on_ball_falled.is_connected(_on_ball_falled):
 		ball.on_ball_falled.connect(_on_ball_falled)
+	if ball != null and not ball.colled.is_connected(_on_ball_collided):
+		ball.colled.connect(_on_ball_collided)
 	for p in own:
 		_bind_player(p)
 		if p is Player:
@@ -672,8 +675,13 @@ func _clear_events() -> void:
 	for k in events.keys():
 		events[k].clear()
 	fall_history.clear()
+	coll_log.clear()
 	_release_on_dig = false
 	_release_on_atk = false
+
+
+func _on_ball_collided(collider) -> void:
+	coll_log.append(collider)
 
 
 func _on_dig(type: Player.DigType, is_cancel: bool, angle: Vector2, length: float, p: Player) -> void:
@@ -2440,11 +2448,8 @@ func _v3_run_basic_ops() -> void:
 
 func _v3_basic_move_dash() -> bool:
 	var p: Player = own[0]
-	_bench_except(p)
-	_park_enemies()
-	_ball_stash()
-	_place(p, -430.0, -20.0, true, false)
-	_activate(p)
+	# 0.6.0: full real 3v3 stays visible; teammates/opponents AI active.
+	await _real22_wait_serve(p)
 	_clear_events()
 	_task_meta("站1 移动与冲刺")
 	_set_prompt("先向左：A。")
@@ -2508,13 +2513,11 @@ func _dash_seen(p: Player) -> bool:
 
 func _v3_basic_jump_updash() -> bool:
 	var p: Player = own[0]
-	_bench_except(p)
-	_park_enemies()
-	_ball_stash()
+	await _real22_wait_serve(p)
+	_clear_events()
 	_task_meta("站2 蓄力跳与空中上冲")
 	while _alive():
-		_place(p, -430.0, -20.0, true, false)
-		_activate(p)
+		await _real22_wait_serve(p)
 		_clear_events()
 		_set_prompt("按住空格蓄力，松手起跳。")
 		var f := 0
@@ -3467,6 +3470,677 @@ func _v4_common_pass(pass_text: String) -> void:
 
 
 # ------------------------- 22 基础操作 v4（7 站；站3 两次发球+回位） -------------------------
+# ===========================================================================
+# 0.6.0 real 3v3 squad helpers for level 22 (official-style teaching assists:
+# real AI teammates/opponents stay visible and play; the human controls one
+# role at a time; all touch/attack outcomes are native player events).
+# ===========================================================================
+const REAL22_WAIT_OWN := {"SecondAtker": -1125.0, "SubAtker": -650.0, "MainAtker": -350.0}
+const REAL22_WAIT_ENEMY := {"SecondAtker": 230.0, "SubAtker": 450.0, "MainAtker": 670.0}
+
+
+func _real22_make_visible_roster(cur: Player, own_ai: bool, enemy_ai: bool) -> void:
+	for q in own:
+		if not is_instance_valid(q):
+			continue
+		_soft_reset(q)
+		q.visible = true
+		q.disabled = false
+		q.set_physics_process(true)
+		q.state = Player.State.AI
+		q.action_node.ai_enabled = (q != cur and own_ai)
+	for e in enemy:
+		if not is_instance_valid(e):
+			continue
+		_bind_player(e)
+		_soft_reset(e)
+		e.visible = true
+		e.disabled = false
+		e.set_physics_process(true)
+		e.state = Player.State.AI
+		e.action_node.ai_enabled = enemy_ai
+	_active = cur
+	Game.cur_player = cur
+	cur.state = Player.State.Player
+	cur.action_node.ai_enabled = false
+	cur.visible = true
+	cur.disabled = false
+	cur.set_physics_process(true)
+	RoundManager.static_team = null
+	RoundManager.can_score_change = false
+	Game.teams[1].can_add_score = false
+	Game.teams[2].can_add_score = false
+
+
+func _real22_wait_serve(cur: Player) -> void:
+	# Real squad stands on court around the official service setup; all six
+	# players are visible with AI enabled; no one is parked or hidden.
+	_setup_real_serve(cur)
+	_soft_reset(cur)
+	for q in own:
+		_place(q, float(REAL22_WAIT_OWN.get(q.player_name, -500.0)), -20.0, true, false)
+		q.set_physics_process(true)
+		q.disabled = false
+		q.state = Player.State.AI if q != cur else Player.State.Player
+		q.action_node.ai_enabled = false
+	for e in enemy:
+		_bind_player(e)
+		_place(e, float(REAL22_WAIT_ENEMY.get(e.player_name, 400.0)), -20.0, true, false)
+		e.set_physics_process(true)
+		e.disabled = false
+		e.state = Player.State.AI
+		e.action_node.ai_enabled = false
+	_active = cur
+	Game.cur_player = cur
+	cur.state = Player.State.Player
+	cur.action_node.ai_enabled = false
+	RoundManager.static_team = null
+	RoundManager.can_score_change = false
+	Game.teams[1].can_add_score = false
+	Game.teams[2].can_add_score = false
+	await _frames(18)
+
+
+func _real22_enable_everyone(cur: Player) -> void:
+	# Turn on the real AI teammates and opponents once the human has started
+	# the drill/rally; all six are already visible and standing in formation.
+	for q in own:
+		q.visible = true
+		q.set_physics_process(true)
+		q.disabled = false
+		if q != cur:
+			q.state = Player.State.AI
+			q.action_node.ai_enabled = true
+	for e in enemy:
+		e.visible = true
+		e.set_physics_process(true)
+		e.disabled = false
+		e.state = Player.State.AI
+		e.action_node.ai_enabled = true
+
+
+func _real22_rally_start(cur: Player, own_ai_before: bool = true) -> void:
+	# Official opponent service: static_team=team2 + next_round makes the real
+	# opposing AI serve; teammates AI and all opponents stay on court.
+	_real22_make_visible_roster(cur, own_ai_before, true)
+	if is_instance_valid(ball):
+		ball.fall_time = 30
+		ball.stop = false
+		ball.disable = false
+		ball.set_physics_process(true)
+	await _frames(6)
+	RoundManager.static_team = Game.teams[2]
+	RoundManager.next_round()
+	await _frames(24)
+	_active = cur
+	Game.cur_player = cur
+	cur.state = Player.State.Player
+	cur.action_node.ai_enabled = false
+	cur.disabled = false
+	cur.set_physics_process(true)
+	for q in own:
+		if q == cur:
+			continue
+		q.visible = true
+		q.set_physics_process(true)
+		q.state = Player.State.AI
+		q.action_node.ai_enabled = own_ai_before
+	for e in enemy:
+		e.visible = true
+		e.set_physics_process(true)
+		e.state = Player.State.AI
+		e.action_node.ai_enabled = true
+	_clear_events()
+	_release_on_dig = false
+	_release_on_atk = false
+	await _frames(3)
+
+
+func _real22_set_teammates_ai(active_ai: bool) -> void:
+	for q in own:
+		if q == _active:
+			continue
+		q.visible = true
+		q.set_physics_process(true)
+		if q.state != Player.State.AI:
+			q.state = Player.State.AI
+		q.action_node.ai_enabled = active_ai
+
+
+func _own_dig_since(mark: int, who: Player = null, type_filter: int = -1) -> Array:
+	var out: Array = []
+	for i in range(mark, events["dig"].size()):
+		var d = events["dig"][i]
+		if who != null and d["p"] != who:
+			continue
+		if type_filter >= 0 and int(d["type"]) != type_filter:
+			continue
+		out.append(d)
+	return out
+
+
+func _own_other_dig_after(mark: int, not_who: Player, type_filter: int = -1) -> bool:
+	for i in range(mark, events["dig"].size()):
+		var d = events["dig"][i]
+		if d["p"] == not_who:
+			continue
+		if d["p"] is Player and d["p"].team == Game.teams[1]:
+			if type_filter < 0 or int(d["type"]) == type_filter:
+				return true
+	return false
+
+
+func _own_other_atk_after(mark: int, not_who: Player) -> bool:
+	for i in range(mark, events["atk"].size()):
+		var a = events["atk"][i]
+		if a["p"] != not_who and a["p"] is Player and a["p"].team == Game.teams[1]:
+			return true
+	return false
+
+
+func _v6_basic_serve_real() -> bool:
+	# Full 3v3: real teammates/opponents AI stay on court; after the human
+	# serves, the opposing AI really receives/sets/attacks and our AI teammates
+	# cover/rotate. Two valid serves + real backpedal return are required.
+	var p: Player = own[0]
+	var valid := 0
+	var attempts := 0
+	await _sleep(0.4)
+	while _alive() and valid < V4_SERVE_REQUIRED:
+		attempts += 1
+		await _real22_wait_serve(p)
+		_clear_events()
+		_task_meta("站3 发球与回位", "已成功 %d/%d ｜ 第 %d 次发球" % [valid, V4_SERVE_REQUIRED, attempts])
+		_set_prompt("发球：K 抛球 → 蓄力跳 → D 追球 → J。")
+		var f := 0
+		var hit_x := -99999.0
+		var returned := false
+		var rally_prompt := false
+		var enemy_touched := false
+		var fallen := false
+		var fx := 0.0
+		var after_hit := 0
+		var warned := false
+		while _alive() and f < 60 * 34:
+			f += 1
+			var b = RoundManager.ball
+			if hit_x < -90000.0:
+				for a in events["atk"]:
+					if a["p"] == p:
+						hit_x = p.global_position.x
+						break
+				if hit_x > -90000.0:
+					_set_prompt("发完回位：按住 A 后退。")
+					# Human served: wake real AI teammates and opponents for real rally.
+					_real22_enable_everyone(p)
+				elif not warned and f > 300 and events["jump"].is_empty():
+					warned = true
+					_flash("先按 K 抛球。", SOFT, 1.5)
+			if hit_x > -90000.0:
+				after_hit += 1
+				if p.global_position.x < hit_x - 55.0:
+					returned = true
+					if not rally_prompt:
+						rally_prompt = true
+						_set_prompt("看队友配合。")
+				for d in events["dig"]:
+					if d["p"] is Player and d["p"].team == Game.teams[2] and d["p"].visible:
+						enemy_touched = true
+			if not fall_history.is_empty():
+				fallen = true
+				fx = float(fall_history[0]["x"])
+				break
+			if hit_x > -90000.0 and after_hit > 60 * 26:
+				break
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		var in_court := fallen and fx > 0.0 and fx <= 900.0
+		var serve_in := enemy_touched or in_court
+		print("[BetterTutorial] REAL_SERVE valid_count=", valid, " attempt=", attempts, " hit_x=", int(round(hit_x)), " returned=", returned, " enemy_touched=", enemy_touched, " fallen=", fallen, " fx=", int(round(fx)), " in_court=", in_court)
+		if not serve_in:
+			if fallen and fx > 900.0:
+				await _flash("出界，重发。", WARN, 1.3)
+			elif fallen and fx <= 0.0:
+				await _flash("下网，重发。", WARN, 1.3)
+			else:
+				await _flash("重发一次。", WARN, 1.3)
+			await _sleep(0.3)
+			continue
+		if not returned:
+			await _flash("发完回位：按住 A 后退。", WARN, 1.6)
+			await _sleep(0.35)
+			continue
+		valid += 1
+		_task_meta("站3 发球与回位", "成功 %d/%d" % [valid, V4_SERVE_REQUIRED])
+		await _flash("✓ 发球回位 %d/%d" % [valid, V4_SERVE_REQUIRED], GOOD, 1.25)
+		await _sleep(0.35)
+	return _alive()
+
+
+func _v6_receive_set_real() -> bool:
+	# ---- Role A: human is the receiver (SubAtker). Real opponent AI serves;
+	# AI teammates hold their cover positions until the human's first touch,
+	# then take over as real AI setter/attacker; all opponents stay active. ----
+	var recv: Player = own[1]
+	await _sleep(0.35)
+	var got_recv := false
+	while _alive() and not got_recv:
+		await _real22_rally_start(recv, false)
+		_task_meta("站4 接发与二传", "轮班：一传（队友自动二传/攻）")
+		_set_prompt("接发：按 K 把球垫高。")
+		var dig_mark: int = events["dig"].size()
+		var f := 0
+		while _alive() and f < 60 * 16:
+			f += 1
+			for i in range(dig_mark, events["dig"].size()):
+				var d = events["dig"][i]
+				if d["p"] == recv and int(d["type"]) == 0:
+					got_recv = true
+					break
+			if got_recv:
+				break
+			if not fall_history.is_empty() and f > 30:
+				break
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not got_recv:
+			_flash("接发：按 K 把球垫高。", WARN, 1.2)
+			await _sleep(0.2)
+	if not got_recv:
+		return false
+	# human first touch happened; real AI teammates now take over the rally.
+	var after_dig: int = events["dig"].size()
+	var after_atk: int = events["atk"].size()
+	_real22_set_teammates_ai(true)
+	var followed := false
+	var ff := 0
+	while _alive() and ff < 60 * 8:
+		ff += 1
+		for i in range(after_dig, events["dig"].size()):
+			var d = events["dig"][i]
+			if d["p"] != recv and d["p"] is Player and d["p"].team == Game.teams[1]:
+				followed = true
+				break
+		for i in range(after_atk, events["atk"].size()):
+			var a = events["atk"][i]
+			if a["p"] != recv and a["p"] is Player and a["p"].team == Game.teams[1]:
+				followed = true
+				break
+		if followed:
+			break
+		await get_tree().process_frame
+	print("[BetterTutorial] REAL_RECV first_touch=true teammates_followed=", followed)
+	await _flash("✓ 一传垫起", GOOD, 0.9)
+	if not _alive():
+		return false
+	await _sleep(0.3)
+
+	# ---- Role B: rotation to SecondAtker (different player). Real opponents
+	# serve, real AI teammates receive first touch, human sets second touch,
+	# real AI attacker hits third touch, opponents try to defend/return. ----
+	var setter: Player = own[0]
+	await _real22_rally_start(setter, true)
+	_task_meta("站4 接发与二传", "轮班：二传（队友真实一传/攻）")
+	_set_prompt("二传：按 K 把球传高。")
+	var got_set := false
+	var attempts := 0
+	while _alive() and not got_set:
+		attempts += 1
+		if attempts > 1:
+			await _real22_rally_start(setter, true)
+			_task_meta("站4 接发与二传", "轮班：二传（队友真实一传/攻）")
+			_set_prompt("二传：按 K 把球传高。")
+		var mark_d: int = events["dig"].size()
+		var mate_first := false
+		var f2 := 0
+		var cur_dig_idx := -1
+		while _alive() and f2 < 60 * 16:
+			f2 += 1
+			for i in range(mark_d, events["dig"].size()):
+				var d = events["dig"][i]
+				if d["p"] is Player and d["p"].team == Game.teams[1]:
+					if d["p"] != setter and int(d["type"]) == 0:
+						mate_first = true
+					elif d["p"] == setter and mate_first:
+						cur_dig_idx = i
+						got_set = true
+						break
+			if got_set:
+				break
+			if not fall_history.is_empty() and f2 > 40:
+				break
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not got_set:
+			_flash("二传：按 K 把球传高。", WARN, 1.2)
+			await _sleep(0.2)
+	if not got_set:
+		return false
+	# verify real teammate third touch (attack or follow-up dig) after the set.
+	var a_mark: int = events["atk"].size()
+	var d_mark: int = events["dig"].size()
+	var third_touch := false
+	var f3 := 0
+	while _alive() and f3 < 60 * 8:
+		f3 += 1
+		for i in range(a_mark, events["atk"].size()):
+			var a = events["atk"][i]
+			if a["p"] != setter and a["p"] is Player and a["p"].team == Game.teams[1]:
+				third_touch = true
+				break
+		for i in range(d_mark, events["dig"].size()):
+			var d2 = events["dig"][i]
+			if d2["p"] != setter and d2["p"] is Player and d2["p"].team == Game.teams[1]:
+				third_touch = true
+				break
+		if third_touch:
+			break
+		await get_tree().process_frame
+	print("[BetterTutorial] REAL_SET second_touch=true teammate_third_touch=", third_touch, " attempts=", attempts)
+	await _flash("✓ 二传传高", GOOD, 1.0)
+	return _alive()
+
+
+func _v6_normal_block_real() -> bool:
+	var cur: Player = own[1]
+	var ea: Player = enemy[2]
+	var attempts := 0
+	while _alive():
+		attempts += 1
+		_real22_make_visible_roster(cur, true, true)
+		RoundManager.static_team = null
+		RoundManager.can_score_change = false
+		Game.teams[1].can_add_score = false
+		Game.teams[2].can_add_score = false
+		_coll_stash_dummy()
+		for i in own.size():
+			var q: Player = own[i]
+			core_place_real22(q, (-70.0 if q == cur else (-420.0 - i * 150.0)), -20.0, q == cur)
+		for i in enemy.size():
+			var e: Player = enemy[i]
+			core_place_real22(e, [230.0, 450.0, 670.0][i], -20.0, false)
+			e.action_node.ai_enabled = (e != ea)
+		# Standby cover: teammates and other opponents are visible and ready,
+		# but hold their positions while the human blocker times the jump.
+		for q in own:
+			if q != cur:
+				q.action_node.ai_enabled = false
+				q.state = Player.State.AI
+		for e in enemy:
+			if e != ea:
+				e.action_node.ai_enabled = false
+				e.state = Player.State.AI
+		# Real opposing attacker at the net preparing a spike; ball is a held
+		# high ball. The opponent's native on_player_atk is released only after
+		# the human has armed S and begun the block jump (official-style assist).
+		core_place_real22(ea, 100.0, -220.0, false)
+		ea.action_node.ai_enabled = false
+		ea.state = Player.State.Player
+		ea.set_physics_process(false)
+		_active = cur
+		Game.cur_player = cur
+		cur.state = Player.State.Player
+		cur.action_node.ai_enabled = false
+		cur.disabled = false
+		cur.set_physics_process(true)
+		await _frames(8)
+		_clear_events()
+		_hold_ball(Vector2(100.0, -270.0), 2, Game.teams[2])
+		_release_on_atk = true
+		_task_meta("站5 张臂与普通拦网", "角色：拦网手（队友保护）")
+		_set_prompt("按 S 张臂。")
+		var f := 0
+		var armed := false
+		while _alive() and f < 600 and not armed:
+			f += 1
+			for d in events["defend"]:
+				if d["p"] == cur and bool(d["value"]):
+					armed = true
+			if not armed:
+				await get_tree().process_frame
+		if not _alive():
+			return false
+		if not armed:
+			await _flash("按 S 张臂。", WARN, 1.2)
+			continue
+		await _flash("✓ 张臂", GOOD, 0.7)
+		_clear_events()
+		# keep the held attack ball & release hook after _clear_events reset it
+		_hold_ball(Vector2(100.0, -270.0), 2, Game.teams[2])
+		_release_on_atk = true
+		_set_prompt("起跳拦球：按住空格，松手起跳。")
+		var jumped := false
+		f = 0
+		while _alive() and f < 520 and not jumped:
+			f += 1
+			for j in events["jump"]:
+				if j["p"] == cur:
+					jumped = true
+					if float(j["value"]) < 0.70:
+						await _flash("蓄力不够，再试。", WARN, 1.1)
+						jumped = false
+						break
+			if not jumped and not cur.is_defend:
+				await _flash("先按 S 张臂。", WARN, 1.1)
+				break
+			if not jumped:
+				await get_tree().process_frame
+		if not _alive():
+			return false
+		if not jumped:
+			continue
+		# Give the human's jump a 16-frame head start (tuned against 0.72.10:
+		# native enemy spike meets the blocker's raised arms at the apex).
+		await _frames(16)
+		var cmark: int = coll_log.size()
+		var amark: int = events["atk"].size()
+		var dmark: int = events["dig"].size()
+		ea.atk_rpc(Player.AtkType.Normal)
+		# The swing is live: wake real AI teammates to protect/cover and the
+		# other opponents to follow the rally.
+		await _frames(2)
+		for q in own:
+			if q != cur:
+				q.action_node.ai_enabled = true
+				q.state = Player.State.AI
+		for e in enemy:
+			if e != ea:
+				e.action_node.ai_enabled = true
+				e.state = Player.State.AI
+		var blocked := false
+		f = 0
+		while _alive() and f < 200:
+			f += 1
+			for i in range(cmark, coll_log.size()):
+				var c = coll_log[i]
+				if c is PlayerColl and c.player == cur:
+					blocked = true
+					break
+			if cur.is_knocked_back or (is_instance_valid(ball) and ball.last_blocker == cur):
+				blocked = true
+			if blocked:
+				break
+			if not fall_history.is_empty():
+				break
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		print("[BetterTutorial] REAL_BLOCK attempt=", attempts, " blocked=", blocked, " is_block=", cur.is_block, " c_collisions=", (coll_log.size() - cmark), " events=", events["dig"].size() - dmark)
+		if not blocked:
+			await _flash("没拦到，再试。", WARN, 1.2)
+			await _sleep(0.25)
+			continue
+		await _flash("✓ 普通拦网", GOOD, 1.0)
+		# Teammates AI are live behind the block; let real cover/protection run.
+		var covered := false
+		var cf := 0
+		while _alive() and cf < 60 * 6:
+			cf += 1
+			for i in range(dmark, events["dig"].size()):
+				var d2 = events["dig"][i]
+				if d2["p"] != cur and d2["p"] is Player and d2["p"].team == Game.teams[1]:
+					covered = true
+					break
+			if covered:
+				break
+			await get_tree().process_frame
+		print("[BetterTutorial] REAL_BLOCK teammates_covered=", covered)
+		return _alive()
+	return false
+
+
+func _coll_stash_dummy() -> void:
+	pass
+
+
+func core_place_real22(p: Player, x: float, y: float, is_cur: bool) -> void:
+	_place(p, x, y, true, false)
+	p.set_physics_process(true)
+	p.disabled = false
+	if is_cur:
+		p.state = Player.State.Player
+		p.action_node.ai_enabled = false
+	else:
+		p.state = Player.State.AI
+		p.action_node.ai_enabled = true
+
+
+func _v6_three_touch_real() -> bool:
+	# Real 3v3 three-touch rally: opponents serve; the human receiver (SubAtker)
+	# makes touch 1; real AI teammates make touch 2 (set) and touch 3 (attack
+	# over the net); real opponents try to block/defend/return. Only touch 1 is
+	# performed by the human; teammates take over automatically after it.
+	var recv: Player = own[1]
+	await _sleep(0.3)
+	while _alive():
+		await _real22_rally_start(recv, false)
+		_task_meta("站6 三拍过网", "轮班：一传（队友二传/攻手）")
+		_set_prompt("第一拍：按 K 把球垫高。")
+		var dig_mark: int = events["dig"].size()
+		var got := false
+		var f := 0
+		while _alive() and f < 60 * 16:
+			f += 1
+			for i in range(dig_mark, events["dig"].size()):
+				var d = events["dig"][i]
+				if d["p"] == recv and int(d["type"]) == 0:
+					got = true
+					break
+			if got:
+				break
+			if not fall_history.is_empty() and f > 30:
+				break
+			await get_tree().process_frame
+		if not _alive():
+			return false
+		if not got:
+			await _flash("第一拍：按 K 把球垫高。", WARN, 1.2)
+			await _sleep(0.2)
+			continue
+		await _flash("✓ 一传垫起", GOOD, 0.75)
+		# Enable real AI teammates; track native events for touches 2 and 3.
+		var d_idx: int = events["dig"].size()
+		var a_idx: int = events["atk"].size()
+		_real22_set_teammates_ai(true)
+		var follow_touches := 0
+		var own_attacked := false
+		var enemy_digs_at_attack := 0
+		var crossed := false
+		var third_by := ""
+		var f2 := 0
+		while _alive() and f2 < 60 * 12:
+			f2 += 1
+			for i in range(d_idx, events["dig"].size()):
+				var d2 = events["dig"][i]
+				if d2["p"] != recv and d2["p"] is Player and d2["p"].team == Game.teams[1]:
+					follow_touches += 1
+					third_by = d2["p"].player_name + "/dig" + str(int(d2["type"]))
+			d_idx = events["dig"].size()
+			for i in range(a_idx, events["atk"].size()):
+				var a = events["atk"][i]
+				if a["p"] != recv and a["p"] is Player and a["p"].team == Game.teams[1]:
+					follow_touches += 1
+					own_attacked = true
+					third_by = a["p"].player_name + "/atk" + str(int(a["type"]))
+					var edc := 0
+					for de in events["dig"]:
+						if de["p"] is Player and de["p"].team == Game.teams[2]:
+							edc += 1
+					enemy_digs_at_attack = edc
+			a_idx = events["atk"].size()
+			if own_attacked:
+				# attack crossed the net if the ball is in opponent half or an
+				# opponent already touched it after our attack.
+				if is_instance_valid(ball) and ball.global_position.x > 25.0:
+					crossed = true
+				if not crossed:
+					var edc2 := 0
+					for d3 in events["dig"]:
+						if d3["p"] is Player and d3["p"].team == Game.teams[2]:
+							edc2 += 1
+					if edc2 > enemy_digs_at_attack:
+						crossed = true
+				if crossed:
+					break
+			if not fall_history.is_empty() and f2 > 20 and not own_attacked:
+				break
+			await get_tree().process_frame
+		print("[BetterTutorial] REAL_THREE touches_by_team_mates=", follow_touches, " own_attacked=", own_attacked, " crossed=", crossed, " last=", third_by)
+		if own_attacked and crossed and follow_touches >= 2:
+			await _flash("✓ 三拍过网", GOOD, 1.1)
+			# give the real opponent defence/return a moment to visibly respond
+			var wf := 0
+			while _alive() and wf < 90 and fall_history.is_empty():
+				wf += 1
+				await get_tree().process_frame
+			return _alive()
+		await _flash("没过网，重来。", WARN, 1.2)
+		await _sleep(0.25)
+	return false
+
+
+func _v6_rules_real() -> bool:
+	var p: Player = own[0]
+	await _real22_wait_serve(p)
+	_clear_events()
+	var qs: Array = [
+		{"q": "一队最多三次触球。", "a": 1, "fix": "一队最多三触。"},
+		{"q": "球压边线算出界。", "a": 2, "fix": "压线算界内。"},
+		{"q": "同一人连触两次算连击。", "a": 1, "fix": "连触两次算连击。"},
+		{"q": "发球后要回位防守。", "a": 1, "fix": "发完球回位防守。"},
+	]
+	_task_meta("站7 规则四问", "场上队友对手都在")
+	if is_instance_valid(_bt_quiz_row):
+		_bt_quiz_row.visible = true
+	for i in qs.size():
+		var qi = qs[i]
+		_set_prompt(str(qi["q"]))
+		_set_meta("进度 7/7 ｜ 站7 规则四问 ｜ 第 %d/4 题 ｜ 对按 1 · 错按 2" % (i + 1))
+		var solved := false
+		while _alive() and not solved:
+			_v3_quiz_answer = 0
+			_v3_quiz_wait = true
+			while _alive() and _v3_quiz_answer == 0:
+				await get_tree().process_frame
+			_v3_quiz_wait = false
+			if not _alive():
+				return false
+			if int(_v3_quiz_answer) == int(qi["a"]):
+				solved = true
+				await _flash("✓ 答对", GOOD, 0.8)
+			else:
+				await _flash("✗ " + str(qi["fix"]), WARN, 1.7)
+		if not _alive():
+			return false
+		await _sleep(0.2)
+	if is_instance_valid(_bt_quiz_row):
+		_bt_quiz_row.visible = false
+	return _alive()
+
+
 func _v4_run_basic_ops() -> void:
 	var start := await _v4_common_start(7, "七站全过，才算通关。", "22 基础操作")
 	if not _alive():
@@ -3479,15 +4153,15 @@ func _v4_run_basic_ops() -> void:
 			1:
 				ok = await _v3_basic_jump_updash()
 			2:
-				ok = await _v4_basic_serve_return()
+				ok = await _v6_basic_serve_real()
 			3:
-				ok = await _v3_basic_receive_set()
+				ok = await _v6_receive_set_real()
 			4:
-				ok = await _v3_basic_normal_block()
+				ok = await _v6_normal_block_real()
 			5:
-				ok = await _v3_basic_three_touch()
+				ok = await _v6_three_touch_real()
 			6:
-				ok = await _v3_basic_rules()
+				ok = await _v6_rules_real()
 		if not _alive() or not ok:
 			return
 		await _v4_common_finish(i, "")
