@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0 — 2026-12-23（22 基础操作真实 3v3 配合重做）
+
+- **版本/ID**：0.6.0，三关改 `_v6` ID（仍3张新卡/24关）；旧 `_v5` 六文件从包/仓库/镜像退休，0.1–0.5 全部旧星 inert。
+- **原版核对（真实0.72.10隔离+源码）**：index0 `发球教程`开局仅己方2人(发球cur+MainAtker AI)、无对手、缩场120，只教发球；index1 `进攻教程`先买SubAtker再 `static_team=team2;next_round` 真实对手发球→真实AI队友接一传→切玩家副攻二传→切攻手进攻；index2 初见（首个正式闯关关，fresh 2v2）4人全可见、state AI/cur Player、physics/AI 全开真实对打；index20 新手教程冻结对手 State.Empty+悬停定点球仅单触练习。0.5 只参考了后者、未恢复真实对手/队友。
+- **0.5 为何仍单人**：`_prepare_session` 把对手隐藏停到x≥3600，己方队友禁AI并由 `_bench_except` 搬走；各站 `_park_enemies/_bench_except/_ball_stash` 清场+定点击球，0.5 只改角色标签/自动dig，没恢复真实对局。
+- **22 重做（满编玩家+2真实队友+3对手）**：新增 `_real22_wait_serve/_real22_enable_everyone/_real22_make_visible_roster/_real22_rally_start/_real22_set_teammates_ai`、碰撞 `coll_log`；不再 park/hide/Empty。站1/2 `SecondAtker` 移动/双击冲刺/蓄力跳/上冲，另5人可见列阵；站3 `SecondAtker` 真实发球2次+真实后退回位，击球即唤醒全部AI：对手真实接发/组织/回球、队友AI补位/接应，整回合真实打完；站4轮班：一传 cur SubAtker 只K接发→开AI队友接应/二传/攻(`REAL_RECV first_touch=true teammates_followed=true`)；二传切 SecondAtker，真实对手发球→AI队友真实一传→人类K第二触→AI队友真实第三触进攻(`REAL_SET second_touch=true teammate_third_touch=true`)；站5 cur SubAtker 真实S张臂+蓄力跳，对手 MainAtker 网前跳起原生 `atk_rpc(Normal)` 真实扣球，AI队友/另两对手先列阵、扣球出球2帧后唤醒保护/跟进；真实碰撞 `REAL_BLOCK blocked=true is_block=true c_collisions=1`、队友真实覆盖 `teammates_covered=true`；站6 cur SubAtker 只做第一拍真实一传，AI队友真实第二拍传球+第三拍进攻过网、AI对手防守尝试回球；仅1次后续触/被挡回不算，须 `own_attacked && crossed && touches_by_team_mates>=2`；站7规则问答仍6人列阵在场、按钮作答。站1/2/7及扣球前为官方式可见待机站位，不是隐藏/空场。
+- **保留**：0.5 锁定视角跟锁/关闭/离站交还、官方 MobileControl 摇杆两段移动/双击冲刺/箭头手势、动态键位/手机多模式文案（raw 221句 `v060_modes` 8环境 `TOTAL_BANNED=0`）、相机修复、BPB兼容、慢动作阶梯、进度续玩。
+- **实测**：`v060_basic_final` PC真实输入 22七站全过 `COMPLETE`+`Tutor01_BasicOps_v6:1`（真实发球回合、一传/二传轮班、真实拦网、三拍AI配合）；`v060_mobile_real2` 手机按键文案+官方MobileControl处理器路径（MoveButton gui_input/`run_action("DefendDig"/"Defend")`/`is_jumping`）站4一传/二传、站5拦网、站6三拍、站7按钮问答全过 `COMPLETE`+星；`v060_mob_s1` 官方摇杆左右+双击冲刺进站2；`v060_mob_s7` 箭头左上长滑背传过站；`v060_skills`、`v060_adv`（24慢0.5 pb_result=true pf5458→正常1.0 pf5790→COMPLETE+星）回归通过；`v060_legacy` 含_v5全旧键24关24卡无_v6星；`v060_resume` 预置v6进度2→站3无星。真实窗口截图 `v060_real22_station1_full_3v3.png`（6人列阵）、`v060_real22_serve_rally_a/b.png`（发球后真实6人回合/球轨迹）、`v060_real22_block_swing/block_contact.png`（真实对手跳扣/玩家腾空拦网/队友防守/✓普通拦网）。0脚本错误。
+- **未真机/未做**：无Android真机/APK；MobileControl为PC子类绕过自毁并直接feed官方方法/gui_input，非真实屏幕命中；用户真机0.6.0复测为准。真实AI回合有随机性（站4自动探针13次发球才完成二传、站3部分发球需重试，均真实对抗无假判）。23/24仍脚本单触教学；0.4未落地高阶技巧补齐按用户指示继续暂缓；未修改官方原关卡/玩家存档。
+
 ## 0.5.0 — 2026-12-23（安卓真机可用性修复版）
 
 - **版本/ID**：升至 0.5.0；三关改新 ID `Tutor01_BasicOps_v5 / Tutor02_BasicSkills_v5 / Tutor03_Advanced_v5`（仍7/10/4站、3张新卡、总24关）；旧 `_v4` 六文件从包/仓库/镜像移除（RETIRED），0.1–0.4 全部旧星键留档 inert；预置含 `_v4` 全旧键仍24关/24卡/存档原样/无 `_v5` 星。
