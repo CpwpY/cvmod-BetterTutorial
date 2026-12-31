@@ -1,11 +1,11 @@
 extends Node
-## BetterTutorial 0.9.0 shared tutorial runtime (internal helper names kept; 0.73.0 only).
+## BetterTutorial 0.10.0 shared tutorial runtime (0.73.1 + 0.73.2 parry/no-parry-zone compatibility).
 ## Three appended offline Stage cards: BasicOps_v3 / BasicSkills_v3 / Advanced_v3 (new IDs, old stars inert).
 
 const TITLES := {
-	"Tutor01_BasicOps_v9": {"no": "22", "name": "基础操作", "hint": "移动 / 发球回位 / 张臂接一 / 普通拦网 / 规则"},
-	"Tutor02_BasicSkills_v9": {"no": "23", "name": "基础技巧", "hint": "落点 / 扣线 / 探头 / 二触 / 跳传背传挑球假动作 / 冲刺扣 / 助跑 / 提前起跳 / 二触早攻 / 低球调整 / 多轮保护"},
-	"Tutor03_Advanced_v9": {"no": "24", "name": "进阶技巧", "hint": "补扣 / 摘拦网球 / 弹反 / 完美拦网 / 空中横移 / 落地再起 / 下冲 / 跳法分用"},
+	"Tutor01_BasicOps_v10": {"no": "22", "name": "基础操作", "hint": "移动 / 发球回位 / 张臂接一 / 普通拦网 / 规则"},
+	"Tutor02_BasicSkills_v10": {"no": "23", "name": "基础技巧", "hint": "落点 / 扣线 / 探头 / 二触 / 跳传背传挑球假动作 / 冲刺扣 / 助跑 / 提前起跳 / 二触早攻 / 低球调整 / 多轮保护"},
+	"Tutor03_Advanced_v10": {"no": "24", "name": "进阶技巧", "hint": "补扣 / 摘拦网球 / 弹反 / 完美拦网 / 空中横移 / 落地再起 / 下冲 / 跳法分用"},
 }
 
 const GOLD := Color(1.0, 0.78, 0.24)
@@ -87,7 +87,7 @@ func run() -> void:
 	_build_hud()
 	_set_title()
 	_set_prompt("准备训练场。")
-	_set_meta("本地离线教学关（BetterTutorial 0.9.0）")
+	_set_meta("本地离线教学关（BetterTutorial 0.10.0）")
 	_v4_camera_begin()
 	await _sleep(0.25)
 	await _prepare_session()
@@ -99,11 +99,11 @@ func run() -> void:
 		# Automated mechanics lab only: prepare arena/HUD but run no station coroutine.
 		return
 	match level_id:
-		"Tutor01_BasicOps_v9":
+		"Tutor01_BasicOps_v10":
 			await _v4_run_basic_ops()
-		"Tutor02_BasicSkills_v9":
+		"Tutor02_BasicSkills_v10":
 			await _v4_run_basic_skills()
-		"Tutor03_Advanced_v9":
+		"Tutor03_Advanced_v10":
 			await _v4_run_advanced()
 		_:
 			await _finish(true)
@@ -678,12 +678,17 @@ func _bt_apply_tutorial_match_settings() -> void:
 		"back_row_count": 0,
 		"back_row_line_percent": 0,
 	}
+	# 0.73.2 added no_parry_zone_percent; 0.73.1 rejects unknown keys, so add it
+	# only when the running MatchSettings exposes that key (saved dict or current).
+	var supports_no_parry: bool = _bt_saved_match_settings.has("no_parry_zone_percent") or Game.get_match_settings_data().has("no_parry_zone_percent")
+	if supports_no_parry:
+		defaults["no_parry_zone_percent"] = 0
 	var res = Game.apply_match_settings(defaults)
 	if (res is Dictionary and bool(res.get("succeed", false))) or res == null or not (res is Dictionary):
 		_bt_match_settings_touched = true
 	if Game.has_method("apply_match_settings_to_map"):
 		Game.apply_match_settings_to_map()
-	print("[BetterTutorial] MATCH_SETTINGS tutorial_defaults=", Game.get_match_settings_data(), " back_row_saved=", int(_bt_saved_match_settings.get("back_row_count", 0)))
+	print("[BetterTutorial] MATCH_SETTINGS tutorial_defaults=", Game.get_match_settings_data(), " back_row_saved=", int(_bt_saved_match_settings.get("back_row_count", 0)), " no_parry_supported=", supports_no_parry, " no_parry_saved=", _bt_saved_match_settings.get("no_parry_zone_percent", "<absent>"))
 
 
 func _bt_restore_match_settings() -> void:
@@ -695,7 +700,7 @@ func _bt_restore_match_settings() -> void:
 	var res = Game.apply_match_settings(_bt_saved_match_settings)
 	if is_instance_valid(Game.map) and Game.has_method("apply_match_settings_to_map"):
 		Game.apply_match_settings_to_map()
-	print("[BetterTutorial] MATCH_SETTINGS restored=", Game.get_match_settings_data(), " back_row_saved=", int(_bt_saved_match_settings.get("back_row_count", 0)), " res=", res)
+	print("[BetterTutorial] MATCH_SETTINGS restored=", Game.get_match_settings_data(), " back_row_saved=", int(_bt_saved_match_settings.get("back_row_count", 0)), " no_parry_saved=", _bt_saved_match_settings.get("no_parry_zone_percent", "<absent>"), " res=", res)
 
 
 func _bind_player(p: Player) -> void:
@@ -1522,7 +1527,7 @@ func _run_adapt() -> void:
 		return
 	# ---- J parry ----
 	_task_meta("一触｜高速弹反：用 J 攻球顶回去")
-	_set_prompt("现在换你弹反：这是一颗定点高速训练球（速度已超过 1500）。别用 K 垫——按住空格蓄力，松手起跳，在空中高点按 J 攻球动作把它弹起来！")
+	_set_prompt("现在换你弹反：这是一颗定点高速训练球（速度已超过弹反门槛）。别用 K 垫——按住空格蓄力，松手起跳，在空中高点按 J 攻球动作把它弹起来！")
 	await _sleep(0.6)
 	var shooter: Player = enemy[0]
 	done = false
@@ -1537,11 +1542,11 @@ func _run_adapt() -> void:
 		await _frames(4)
 		_clear_events()
 		# A stationary high-speed training ball for the first teaching prototype:
-		# keep the native speed >1500 property (needed by the parry branch) while
+	# keep the native speed above the parry threshold (0.73.1 >1500, 0.73.2 >2000)
 		# the player practices the real jump + J contact; ball drag would otherwise
-		# drop a travelling ball below 1500 before it reaches the novice's strike zone.
+		# drop a travelling ball below the parry threshold before the novice's strike zone.
 		_hold_ball(Vector2(-360.0, -250.0), 1, Game.teams[2], shooter)
-		ball.velocity = Vector2(-1700.0, -260.0)
+		ball.velocity = Vector2(-2400.0, -360.0)
 		ball.stop = false
 		ball.set_physics_process(false)
 		ball.update_target_pos()
@@ -2083,7 +2088,7 @@ func _station_parry() -> bool:
 	var shooter: Player = enemy[0]
 	_bench_except(attacker)
 	_task_meta("3-2 应变章｜站4 高速弹反", "定点高速训练球：蓄力跳后高点按 J")
-	_set_prompt("站4 高速弹反：这是一颗定点高速训练球（速度已超过 1500）。别用 K 垫——按住空格蓄力，松手起跳，在空中高点按 J 攻球动作把它弹起来！")
+	_set_prompt("站4 高速弹反：这是一颗定点高速训练球（速度已超过弹反门槛）。别用 K 垫——按住空格蓄力，松手起跳，在空中高点按 J 攻球动作把它弹起来！")
 	await _sleep(0.7)
 	while _alive():
 		await _wait_attack_ready(attacker)
@@ -2094,7 +2099,7 @@ func _station_parry() -> bool:
 		await _frames(4)
 		_clear_events()
 		_hold_ball(Vector2(-360.0, -250.0), 1, Game.teams[2], shooter)
-		ball.velocity = Vector2(-1700.0, -260.0)
+		ball.velocity = Vector2(-2400.0, -360.0)
 		ball.stop = false
 		ball.set_physics_process(false)
 		ball.update_target_pos()
@@ -3224,7 +3229,7 @@ func _v3_adv_parry() -> bool:
 	_bench_except(attacker)
 	_park_enemies()
 	_v4_slow_station_begin()
-	_task_meta("站3 高速弹反")
+	_task_meta("站3 高速弹反", "定点高速球（超过弹反门槛）")
 	if _v4_slow_validation:
 		_set_prompt("正常速度考核：蓄力跳，高点按 J。")
 	else:
@@ -3239,12 +3244,19 @@ func _v3_adv_parry() -> bool:
 		await _frames(4)
 		_clear_events()
 		_hold_ball(Vector2(-360.0, -250.0), 1, Game.teams[2], shooter)
-		ball.velocity = Vector2(-1700.0, -260.0)
+		# Speed ~2427: exceeds both 0.73.1 (>1500) and 0.73.2 (>2000) parry gates.
+		ball.velocity = Vector2(-2400.0, -360.0)
 		ball.stop = false
 		ball.set_physics_process(false)
 		ball.update_target_pos()
 		_release_on_atk = true
-		print("[BetterTutorial] PARRY_BALL speed=", int(ball.speed), " frozen=", not ball.is_physics_processing())
+		var parry_cap := attacker.has_method("is_parry_ball")
+		var native_parry_ball := true
+		var native_forbidden := false
+		if parry_cap:
+			native_parry_ball = bool(attacker.call("is_parry_ball"))
+			native_forbidden = bool(attacker.call("is_parry_forbidden"))
+		print("[BetterTutorial] PARRY_BALL speed=", int(ball.speed), " frozen=", not ball.is_physics_processing(), " native_gate=", parry_cap, " is_parry_ball=", native_parry_ball, " forbidden=", native_forbidden)
 		var f := 0
 		# Patience budget scales with slow motion; judging still uses native window.
 		var patience := int(round(180.0 / maxf(_v4_slow_target, 0.2)))
