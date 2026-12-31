@@ -1,6 +1,21 @@
-# 三关教学营 BetterTutorial v0.9.0（仅适配 0.73.0 / Godot 4.6）
+# 三关教学营 BetterTutorial v0.10.0（兼容 0.73.1 与 0.73.2）
 
-> **0.9.0 现行（2026-12-23）**：只适配 **游戏 0.73.0 / Godot 4.6**，不做旧版兼容；新 ID **`_v9`**（旧 0.1–0.8 含 `_v8` 全部星键 inert）；仍 3 卡 / 24 Level：**22=7站、23=15站、24=8站**。课程口径与 0.8.0 完全一致（22 张臂接一真实3v3、23 十五站零摘球、24 站2 摘拦网球同一颗连续真球、24-1 补扣分段对照、正常二传非摘球）。以下 0.8.0 正文仅作历史；0.73 适配以本段与 CHANGELOG 0.9.0 为准。
+> **0.10.0 现行（2026-12-31，0.73.2 弹反适配）**：新 ID **`_v10`**（旧 0.1–0.9 含 `_v9` 星键 inert）；仍 3 卡/24 Level（22=7、23=15、24=8），课程口径与 0.9.0 相同。同时兼容 Steam 当前 0.73.1 与最新 0.73.2。
+>
+> **改动**：① 教学高速弹反球速由 (-1700,-260)（speed≈1719，0.73.2 的 >2000 门槛下失效）提高为 **(-2400,-360)（实测 ball.speed=2426）**，两版均过门槛；运行时能力检测 `attacker.has_method("is_parry_ball")`，0.73.2 打印原生 `is_parry_ball/is_parry_forbidden`，0.73.1 走旧门槛；判定仍以原生 `on_player_atk value=5000000` 为准。② `_bt_apply_tutorial_match_settings()` 运行时检测 MatchSettings 是否支持 `no_parry_zone_percent`：仅在 0.73.2 加入教学默认 `no_parry_zone_percent=0`；0.73.1 不支持该键时**不传未知键**（0.73.1 `parse_patch` 对未知键整包拒绝）；保存/恢复仍用完整 `get_match_settings_data()`，用户原值（如 50）在完成/离开后恢复。③ 弹反提示/meta 不再写死 1500，meta 写“定点高速球（超过弹反门槛）”；旧未路由文案也同步更新。④ 未改其它课程/口径；0.73.2 装饰透明度拆分不影响角色/HUD（启动实测6人可见、HUD 2标签正常）。
+>
+> **实测（真实 0.73.2 恢复源 `lab_bt_0732/proj_pc`，Godot 4.6 headless；Steam 实际 0.73.1）**：
+> - **0.73.2 弹反通过**：`pc_parry_ok`（0.5x慢→正常）`PARRY_BALL speed=2426 native_gate=true is_parry_ball=true forbidden=false`；慢动作 `EV atk type=1 p=MainAtker value=5000000`→“正常速度考核”；正常速度再次 `value=5000000`→进入站4完美拦网；`pc_parry_userzone`（用户原 `no_parry_zone_percent=50, back_row_count=2, court1.3`）tutorial_defaults 中 `no_parry_zone_percent=0`，同样两次 `value=5000000` 通过，离开后恢复 `no_parry_zone_percent=50`。
+> - **0.73.2 禁区/低速门控**：`pc_gate_zone` 在弹反站内把官方 `no_parry_zone_percent` 置 50：`GATE speed=2426 is_parry_ball=true forbidden=true zone=50`→无 `value=5000000`、无弹反 atk 事件、提示停留站3（未通过）；`pc_gate_low_speed` 把同一球速降为 1910：`GATE speed=1910 is_parry_ball=false forbidden=false`→`EV atk value=32818283`（普通攻球非弹反）→站3未通过。
+> - **0.73.2 用户设置恢复**：`pc_finish_restore` 真实完成23站15：种子 `no_parry_zone_percent=50, back_row_count=2, line30, court1.3`→`tutorial_defaults` 为 `...back_row_count=0, back_row_line_percent=0, no_parry_zone_percent=0`→`COMPLETE level=Tutor02_BasicSkills_v10`+星→`MATCH_SETTINGS restored`/`FINAL_MATCH_SETTINGS` 原值（含 no_parry=50、back_row_count=2）均恢复。`pc_smoke`：0.73.2 `Game.version=0.73.2`，match_keys 含 `no_parry_zone_percent`，22关启动 `players=6 visible_active=6 hud_labels=2`（装饰透明度拆分无碍显示）。
+> - **Steam 实际 0.73.1**：`st731_parry_ok` `ENTER level=Tutor03_Advanced_v10 version=0.73.1`；`PARRY_BALL speed=2426 native_gate=false`；慢0.5x `value=5000000`→正常再 `value=5000000`→进入站4；MATCH_SETTINGS defaults 不含 no_parry 键、`no_parry_supported=false`，apply/restore 均 succeed。`st731_finish_restore` 种子旧设置（无 no_parry 键）→23站15真实完成+`Tutor02_BasicSkills_v10:1`→旧设置原值恢复且不传未知键。`st731_smoke` 0.73.1 22启动6人可见/HUD2标签。
+> - **限制**：无 Android 真机/APK 安装；0.73.2 为恢复源 Godot 4.6 headless 实测，“三关流程”在0.73.2上覆盖：22启动/角色显示/设置归一、23真实完成站15+星+设置恢复、24弹反站慢/正常双通过与禁区/低速反例；其余未受0.73.2 diff 影响的关卡行为沿用0.73.1/0.73.0实测，未在0.73.2上逐站重跑全15/8站；BPB0.2.0在0.73.2的PB代码未变故本轮未重跑（0.73.1已测）；0.73.2装饰透明度拆分未测实际像素透明度，只确认角色/HUD可见；旧打手出界/看拦网变线/张臂轻碰仍未落地；24-1分段保留；证据见 `mod_projects/BetterTutorial_0.10.0_evidence/`。
+>
+> 以下 0.9.0/0.8.0 正文为历史记录；版本/ID/兼容范围以本段为准。
+
+# 三关教学营 BetterTutorial v0.9.0（历史：0.73.0 适配记录）
+
+> **0.9.0 历史（2026-12-23）**：适配游戏 0.73.0 / Godot 4.6，`_v9`；0.10.0 已兼容0.73.1/0.73.2并升级 `_v10`。以下为历史正文。
 >
 > **0.73 实测改动**：① `_prepare_session` 新增 0.73 官方 `MatchSettings` 适配——教学期间临时应用官方默认场地/网高/球大小/后排规则（`back_row_count=0`,`back_row_line_percent=0` 等），`_restore_flags` 完整恢复用户原设置；防新设置 `atk_rpc` 后排拦截、`is_block`/`can_block_by_rule` 门控与场地缩放卡住教学，不改用户配置/存档。② 普通拦网真实日志改记 `is_block_pose`（手臂姿态）与 `is_block_rule`（0.73 规则门控）；判定仍以真实 Defend/PlayerColl 碰撞 + `last_blocker`。③ 完美拦网按 0.73 原生 `on_perfect_block_result` 判定，不依赖 `perfect_outline`；0.15s dig 锁/默认 Glow 由官方管理，慢动作 0.5x→正常仍过。④ BPB **0.2.0** 接口：`_applied/_skill_triggers/_allow_jump/intercept_skill` 联动正常，实测 active `legacy_golden_shield=true skill_triggers=true allow_jump=false`、hints `mode=skill_only`、慢/正常 `pb_result=true`。⑤ MobileControl/输入动作名按 0.73 未变（recon 字节相同）；手机文案+官方处理器路径（is_jumping/run_action("Defend"/"DefendDig"/"SoftAtk")+MoveButton）实测。⑥ 本地化/新设置入口/卡片/关卡加载在 0.73 实际 Steam 与恢复 Godot 4.6 工程均正常；本 mod 自有中文 HUD 不依赖游戏翻译键；玩家快语/其他 mod 未改。
 >
