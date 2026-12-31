@@ -1,4 +1,13 @@
-﻿# Changelog
+# Changelog
+
+## 0.10.0 — 2026-12-31（兼容 0.73.1 与 0.73.2：弹反门槛 >2000、弹反禁区；`_v10`）
+
+- **范围**：在 0.9.0 基础上仅做 0.73.2 弹反适配；新 ID `_v10`，旧 0.1–0.9（含 `_v9`）星键 inert；仍3卡/24关（22=7、23=15、24=8），口径不变（22张臂接一真实3v3、23十五站零摘球、24站2摘拦网球同球连续/24-1分段）。同时兼容 Steam 当前 0.73.1 与 0.73.2。
+- **弹反门槛/速度**：0.73.2 `PARRY_MIN_BALL_SPEED=2000.0`（`is_parry_ball` 要求 shooter.team!=team 且 speed>2000）；0.73.1 为 >1500。教学弹反球 `_v3_adv_parry`（及两个未路由旧函数）速度由 (-1700,-260) 改为 **(-2400,-360)**，实测 `ball.speed=2426`，两版均过门槛。运行时 `attacker.has_method("is_parry_ball")` 能力检测，0.73.2 记录原生 `is_parry_ball/is_parry_forbidden`；判定仍只认原生 `on_player_atk value=5000000`。提示/meta 改为“超过弹反门槛”，不再写死1500（旧文案/旧注释一并更新）。
+- **no_parry_zone_percent/禁区**：`_bt_apply_tutorial_match_settings` 运行时检查 `_bt_saved_match_settings.has("no_parry_zone_percent") or Game.get_match_settings_data().has("no_parry_zone_percent")`：支持（0.73.2）才在默认字典加入 `"no_parry_zone_percent":0`；0.73.1 不支持时**不传未知键**（0.73.1 `parse_patch` 遇未知键整包 `ok:false`，实测0.73.1 defaults 不含该键、apply/restore succeed）。`_bt_restore_match_settings` 用保存的完整用户字典原样恢复（0.73.2 含 no_parry 用户原值）。
+- **实测 0.73.2（恢复源 `lab_bt_0732/proj_pc`，Godot4.6 headless，D隔离）**：`pc_parry_ok` 0.5x慢→正常：`PARRY_BALL speed=2426 native_gate=true is_parry_ball=true forbidden=false`；慢 `EV atk type=1 p=MainAtker value=5000000`→正常再 `value=5000000`→进入站4完美拦网；`pc_parry_userzone`（用户原 `no_parry_zone_percent=50, back_row_count=2, court1.3`）教学 defaults `no_parry_zone_percent=0`，两次 `value=5000000` 通过→恢复原值50。`pc_gate_zone`（站内把官方 no_parry 置50）：`GATE speed=2426 is_parry_ball=true forbidden=true zone=50`→无 `value=5000000`、无弹反 atk、站3未通过；`pc_gate_low_speed`（球速1910）：`is_parry_ball=false forbidden=false`→`EV atk value=32818283`普通攻球、站3未通过。`pc_finish_restore` 种子 `no_parry_zone_percent=50,back_row_count=2,line30,court1.3`→tutorial defaults all default/no_parry0→真实完成23站15 `COMPLETE level=Tutor02_BasicSkills_v10`+星→`MATCH_SETTINGS restored`/`FINAL_MATCH_SETTINGS` 原值（no_parry50、backrow2、court1.3）全恢复。`pc_smoke`：0.73.2 22关启动 `players=6 visible_active=6 hud_labels=2`（0.73.2 装饰透明度拆分不影响角色可见/HUD；未测实际透明度像素）。
+- **Steam 实际 0.73.1 回归**：`st731_parry_ok` (`Game.version=0.73.1`) `PARRY_BALL speed=2426 native_gate=false`，慢0.5x `value=5000000`→正常再 `value=5000000`→站4；MATCH_SETTINGS defaults 不含 no_parry键、`no_parry_supported=false`、apply/restore succeed。`st731_finish_restore` 旧种设置（backrow2,line30,court1.3,net1.2，无 no_parry键）→真实完成23站15+`Tutor02_BasicSkills_v10:1`→原值恢复且不传未知键。`st731_smoke` 0.73.1 22启动6人可见/HUD2标签。
+- **限制**：无Android真机/APK；0.73.2为恢复源Godot4.6 headless实测（三关覆盖：22启动/显示/设置、23站15完成+星+恢复、24弹反慢/正常+禁区/低速反例）；其余未受0.73.2 diff影响关卡沿用0.73.1/0.73.0回归，未在0.73.2逐站重跑全15/8站；BPB 0.2.0/完美拦网0.73.2 PB部分未改故未重跑（0.73.1已验）；旧未落地项/24-1分段不变。
 
 ## 0.9.0 — 2026-12-23（仅适配游戏 0.73.0 / Godot 4.6；`_v9`）
 
